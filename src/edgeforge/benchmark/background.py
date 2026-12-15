@@ -3,15 +3,20 @@
 :class:`CpuLoad` starts one busy-loop process per requested thread (processes, not
 Python threads, so the load reaches several cores despite the GIL). Each spins for
 ``duty_cycle`` of every 100 ms period and sleeps for the rest. The processes are not
-part of the measured process tree, so they do not count towards its memory.
+part of the measured process tree, so they do not count towards its memory. Stopping
+terminates each process's whole tree, since on Windows a virtual environment's
+``python.exe`` runs the interpreter as a child process.
 """
 
 from __future__ import annotations
 
+import contextlib
 import subprocess
 import sys
 import time
 from typing import Final
+
+import psutil
 
 PERIOD_S: Final = 0.1
 STOP_TIMEOUT_S: Final = 5.0
@@ -79,15 +84,33 @@ class CpuLoad:
         """Process ids of the load processes."""
         return tuple(p.pid for p in self._processes)
 
-    def stop(self) -> None:
-        """Terminate every load process, killing any that does not exit in time."""
-        for process in self._processes:
-            if process.poll() is None:
-                process.terminate()
-        deadline = time.monotonic() + STOP_TIMEOUT_S
-        for process in self._processes:
+    def processes(self) -> list[psutil.Process]:
+        """Every live load process, including descendants.
+
+        On Windows a virtual environment's ``python.exe`` is a launcher that runs the
+        real interpreter as a child, so the busy loop is a grandchild of this process.
+        """
+        found: list[psutil.Process] = []
+        for popen in self._processes:
             try:
-                process.wait(timeout=max(0.0, deadline - time.monotonic()))
-            except subprocess.TimeoutExpired:
+                parent = psutil.Process(popen.pid)
+                found.extend([parent, *parent.children(recursive=True)])
+            except psutil.NoSuchProcess:
+                continue
+        return found
+
+    def stop(self) -> None:
+        """Terminate every load process and its descendants; kill any that lingers."""
+        tree = self.processes()
+        for process in tree:
+            with contextlib.suppress(psutil.NoSuchProcess):
+                process.terminate()
+        _, alive = psutil.wait_procs(tree, timeout=STOP_TIMEOUT_S)
+        for process in alive:
+            with contextlib.suppress(psutil.NoSuchProcess):
                 process.kill()
-                process.wait()
+        psutil.wait_procs(alive, timeout=STOP_TIMEOUT_S)
+        for popen in self._processes:
+            # Reap our direct children so no zombie or open handle is left.
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                popen.wait(timeout=STOP_TIMEOUT_S)
