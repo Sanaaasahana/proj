@@ -35,3 +35,4 @@ was decided, why, and what would make us revisit it.
 | [0015](0015-job-runner-limits-by-sampling.md) | Job runner enforces memory limits by sampling the process tree | Accepted |
 | [0016](0016-job-reliability-heartbeats-fencing-idempotency.md) | Job reliability: device heartbeats, fenced leases and idempotent reports | Accepted |
 | [0017](0017-benchmark-manifest-v2.md) | Benchmark manifest and result version 2, and how old versions upgrade | Accepted |
+| [0018](0018-split-registry-and-content-hashed-splits.md) | Split registry with content-hashed, frozen dataset splits | Accepted |
