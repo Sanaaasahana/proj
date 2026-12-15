@@ -1,0 +1,4 @@
+# Normalise line endings so Windows checkouts match Linux and generated files diff cleanly.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
