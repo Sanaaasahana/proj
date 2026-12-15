@@ -57,6 +57,22 @@ EDGEFORGE_TEST_POSTGRES_URL=postgresql+psycopg://postgres:postgres@localhost:543
 `uv.lock` is committed; CI runs with `UV_LOCKED=1`, so after changing dependencies in
 `pyproject.toml` run `uv lock` and commit the result.
 
+### Web UI
+
+The web UI in [`web/`](web/) is a React + TypeScript single-page app built with Vite
+(ADR 0003). It needs Node.js 22.12 or newer and pnpm (the version is pinned in
+`web/package.json`; `corepack enable` picks it up).
+
+```sh
+cd web
+pnpm install            # dependencies, from the committed pnpm-lock.yaml
+pnpm dev                # dev server; /api is forwarded to EDGEFORGE_API_URL (default http://127.0.0.1:8000)
+pnpm lint               # ESLint, strict type-aware rules
+pnpm typecheck          # tsc, strict
+pnpm test               # Vitest + Testing Library
+pnpm build              # type check, then build into web/dist
+```
+
 ## How changes land
 
 Every change is a pull request with its tests. CI must pass (lint, strict type check,
