@@ -18,3 +18,17 @@ was decided, why, and what would make us revisit it.
 
 | No. | Title | Status |
 | --- | ----- | ------ |
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Proposed |
+| [0002](0002-one-core-library-two-modes.md) | One core library, run as a hosted server or a local CLI | Proposed |
+| [0003](0003-fastapi-and-react-spa.md) | FastAPI for the API and a React single-page app for the web UI | Proposed |
+| [0004](0004-postgresql-and-sqlite.md) | PostgreSQL in server mode, SQLite in local mode, one schema | Proposed |
+| [0005](0005-content-addressed-artifact-store.md) | Content-addressed artifact store | Proposed |
+| [0006](0006-job-queue-in-postgresql.md) | Job queue as a PostgreSQL table, pulled by workers and agents | Proposed |
+| [0007](0007-device-agents-outbound-only.md) | Device agents that connect out over HTTPS | Proposed |
+| [0008](0008-onnx-input-and-ptq-only.md) | ONNX-only model input and post-training quantization only in v1 | Proposed |
+| [0009](0009-vendor-toolchains-in-containers.md) | Vendor compilers in per-vendor containers, SDKs supplied by the user | Proposed |
+| [0010](0010-versioned-pydantic-contracts.md) | Versioned data contracts as Pydantic models with JSON Schema | Proposed |
+| [0011](0011-backend-adapters-and-conformance-suite.md) | One backend interface with a shared conformance suite | Proposed |
+| [0012](0012-measured-predicted-simulated.md) | Measure before predicting, and keep measured, predicted and simulated apart | Proposed |
+| [0013](0013-security-baseline.md) | Security baseline for a server that runs untrusted models | Proposed |
+| [0014](0014-docker-compose-hosting.md) | Self-hosting with Docker Compose and Caddy | Proposed |
