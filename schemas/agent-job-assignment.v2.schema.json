@@ -1,0 +1,561 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:edgeforge:schema:agent-job-assignment.v2.schema.json",
+  "$defs": {
+    "ArtifactRef": {
+      "additionalProperties": false,
+      "description": "A file the agent must download, and verify, before running a job.",
+      "properties": {
+        "digest": {
+          "description": "Lower-case hex SHA-256 digest with a 'sha256:' prefix.",
+          "examples": [
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Digest",
+          "type": "string"
+        },
+        "size_bytes": {
+          "minimum": 1,
+          "title": "Size Bytes",
+          "type": "integer"
+        },
+        "url": {
+          "format": "uri",
+          "minLength": 1,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "digest",
+        "size_bytes",
+        "url"
+      ],
+      "title": "ArtifactRef",
+      "type": "object"
+    },
+    "BackgroundLoad": {
+      "additionalProperties": false,
+      "description": "A deliberate concurrent workload run alongside the benchmark.",
+      "properties": {
+        "kind": {
+          "const": "cpu",
+          "description": "Busy-loop threads competing for the CPU.",
+          "title": "Kind",
+          "type": "string"
+        },
+        "threads": {
+          "maximum": 1024,
+          "minimum": 1,
+          "title": "Threads",
+          "type": "integer"
+        },
+        "duty_cycle": {
+          "default": 1.0,
+          "description": "Share of each period every load thread stays busy.",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Duty Cycle",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "threads"
+      ],
+      "title": "BackgroundLoad",
+      "type": "object"
+    },
+    "BenchmarkManifest": {
+      "additionalProperties": false,
+      "description": "Exactly how one benchmark measurement is taken.",
+      "properties": {
+        "schema_version": {
+          "const": 2,
+          "description": "Version of this manifest format.",
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "device": {
+          "$ref": "#/$defs/DeviceInfo"
+        },
+        "runtime": {
+          "$ref": "#/$defs/RuntimeInfo"
+        },
+        "model": {
+          "$ref": "#/$defs/ModelInfo"
+        },
+        "protocol": {
+          "$ref": "#/$defs/MeasurementProtocol"
+        },
+        "measured": {
+          "description": "Metrics to report; stored sorted and without duplicates.",
+          "items": {
+            "$ref": "#/$defs/Metric"
+          },
+          "minItems": 1,
+          "title": "Measured",
+          "type": "array"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        }
+      },
+      "required": [
+        "schema_version",
+        "device",
+        "runtime",
+        "model",
+        "protocol",
+        "measured",
+        "provenance"
+      ],
+      "title": "BenchmarkManifest",
+      "type": "object"
+    },
+    "DatasetInput": {
+      "additionalProperties": false,
+      "description": "Inputs taken, in order, from a stored dataset artifact.",
+      "properties": {
+        "kind": {
+          "const": "dataset",
+          "title": "Kind",
+          "type": "string"
+        },
+        "artifact": {
+          "description": "Content hash of the input dataset archive.",
+          "examples": [
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Artifact",
+          "type": "string"
+        },
+        "sample_count": {
+          "description": "Number of samples used, from the start.",
+          "minimum": 1,
+          "title": "Sample Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "artifact",
+        "sample_count"
+      ],
+      "title": "DatasetInput",
+      "type": "object"
+    },
+    "DeviceInfo": {
+      "additionalProperties": false,
+      "description": "The device a benchmark ran on, as identified by its fingerprint.",
+      "properties": {
+        "fingerprint_id": {
+          "description": "Hash of the full device fingerprint recorded by the agent.",
+          "examples": [
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Fingerprint Id",
+          "type": "string"
+        },
+        "os": {
+          "description": "Operating system and version, e.g. 'Ubuntu 24.04'.",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Os",
+          "type": "string"
+        },
+        "cpu": {
+          "description": "CPU model name as reported by the OS.",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Cpu",
+          "type": "string"
+        },
+        "ram_gb": {
+          "description": "Installed RAM in GiB.",
+          "exclusiveMinimum": 0,
+          "title": "Ram Gb",
+          "type": "number"
+        },
+        "accelerator": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Accelerator model, e.g. 'NVIDIA RTX 5080'; null for CPU-only.",
+          "title": "Accelerator"
+        }
+      },
+      "required": [
+        "fingerprint_id",
+        "os",
+        "cpu",
+        "ram_gb"
+      ],
+      "title": "DeviceInfo",
+      "type": "object"
+    },
+    "JobLimits": {
+      "additionalProperties": false,
+      "description": "Resource limits the agent applies to the job's child process.",
+      "properties": {
+        "timeout_s": {
+          "exclusiveMinimum": 0,
+          "maximum": 86400,
+          "title": "Timeout S",
+          "type": "number"
+        },
+        "memory_bytes": {
+          "minimum": 1,
+          "title": "Memory Bytes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "timeout_s",
+        "memory_bytes"
+      ],
+      "title": "JobLimits",
+      "type": "object"
+    },
+    "MeasurementProtocol": {
+      "additionalProperties": false,
+      "description": "How runs are repeated and timed.",
+      "properties": {
+        "warmup_runs": {
+          "description": "Untimed runs before measurement starts.",
+          "minimum": 0,
+          "title": "Warmup Runs",
+          "type": "integer"
+        },
+        "measured_runs": {
+          "description": "Timed runs within one repeat.",
+          "minimum": 1,
+          "title": "Measured Runs",
+          "type": "integer"
+        },
+        "repeats": {
+          "description": "Independent repeats, each in a fresh process, used to report spread.",
+          "minimum": 1,
+          "title": "Repeats",
+          "type": "integer"
+        },
+        "concurrency": {
+          "default": 1,
+          "description": "Requests in flight at once.",
+          "minimum": 1,
+          "title": "Concurrency",
+          "type": "integer"
+        },
+        "input": {
+          "description": "Where inputs come from; defaults to random data with seed 0.",
+          "discriminator": {
+            "mapping": {
+              "dataset": "#/$defs/DatasetInput",
+              "random": "#/$defs/RandomInput"
+            },
+            "propertyName": "kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/RandomInput"
+            },
+            {
+              "$ref": "#/$defs/DatasetInput"
+            }
+          ],
+          "title": "Input"
+        },
+        "thermal_sample_interval_s": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 60,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Sample temperature, clocks and throttling this often; null: not sampled.",
+          "title": "Thermal Sample Interval S"
+        },
+        "background": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BackgroundLoad"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Concurrent workload during the run; null: none started."
+        }
+      },
+      "required": [
+        "warmup_runs",
+        "measured_runs",
+        "repeats"
+      ],
+      "title": "MeasurementProtocol",
+      "type": "object"
+    },
+    "Metric": {
+      "description": "A quantity a benchmark can report. Units are part of the name.",
+      "enum": [
+        "latency_ms_p50",
+        "latency_ms_p95",
+        "throughput_fps",
+        "peak_rss_mb",
+        "load_time_ms",
+        "latency_ms_p99",
+        "e2e_latency_ms_p50",
+        "e2e_latency_ms_p95",
+        "e2e_latency_ms_p99",
+        "decode_ms_p50",
+        "decode_ms_p95",
+        "decode_ms_p99",
+        "preprocess_ms_p50",
+        "preprocess_ms_p95",
+        "preprocess_ms_p99",
+        "postprocess_ms_p50",
+        "postprocess_ms_p95",
+        "postprocess_ms_p99",
+        "peak_accelerator_memory_mb",
+        "temperature_c_max",
+        "throttled_time_fraction"
+      ],
+      "title": "Metric",
+      "type": "string"
+    },
+    "ModelInfo": {
+      "additionalProperties": false,
+      "description": "The model variant under test.",
+      "properties": {
+        "artifact": {
+          "description": "Content hash of the exact model file run.",
+          "examples": [
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Artifact",
+          "type": "string"
+        },
+        "precision": {
+          "$ref": "#/$defs/Precision"
+        },
+        "input_shapes": {
+          "additionalProperties": {
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "description": "Concrete shape of every model input, keyed by input name, batch dimension included. Benchmarks always run with static shapes.",
+          "minProperties": 1,
+          "propertyNames": {
+            "maxLength": 256,
+            "minLength": 1
+          },
+          "title": "Input Shapes",
+          "type": "object"
+        }
+      },
+      "required": [
+        "artifact",
+        "precision",
+        "input_shapes"
+      ],
+      "title": "ModelInfo",
+      "type": "object"
+    },
+    "Precision": {
+      "description": "Numeric precision of the model variant under test.",
+      "enum": [
+        "fp32",
+        "fp16",
+        "bf16",
+        "int8"
+      ],
+      "title": "Precision",
+      "type": "string"
+    },
+    "Provenance": {
+      "additionalProperties": false,
+      "description": "Who and what produced the manifest. Excluded from the conditions hash.",
+      "properties": {
+        "edgeforge_version": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Edgeforge Version",
+          "type": "string"
+        },
+        "git_commit": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{40}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Commit of the EdgeForge checkout, when known.",
+          "title": "Git Commit"
+        },
+        "started_at": {
+          "description": "ISO 8601 timestamp with a time zone; stored in UTC.",
+          "format": "date-time",
+          "title": "Started At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "edgeforge_version",
+        "started_at"
+      ],
+      "title": "Provenance",
+      "type": "object"
+    },
+    "RandomInput": {
+      "additionalProperties": false,
+      "description": "Synthetic inputs drawn from a seeded random generator.",
+      "properties": {
+        "kind": {
+          "const": "random",
+          "title": "Kind",
+          "type": "string"
+        },
+        "seed": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Seed",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "RandomInput",
+      "type": "object"
+    },
+    "RuntimeInfo": {
+      "additionalProperties": false,
+      "description": "The inference runtime and its settings.",
+      "properties": {
+        "backend": {
+          "description": "Backend adapter name, e.g. 'onnxruntime'.",
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+          "title": "Backend",
+          "type": "string"
+        },
+        "version": {
+          "description": "Exact runtime version, e.g. '1.22.0'.",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        },
+        "device": {
+          "description": "Runtime device string, e.g. 'CPU' or 'cuda:0'.",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Device",
+          "type": "string"
+        },
+        "threads": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Intra-op thread count; null means the runtime's default.",
+          "title": "Threads"
+        }
+      },
+      "required": [
+        "backend",
+        "version",
+        "device"
+      ],
+      "title": "RuntimeInfo",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A claimed job, sent by the server in answer to a poll.",
+  "properties": {
+    "schema_version": {
+      "const": 2,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "job_id": {
+      "format": "uuid",
+      "title": "Job Id",
+      "type": "string"
+    },
+    "kind": {
+      "const": "benchmark",
+      "title": "Kind",
+      "type": "string"
+    },
+    "attempt": {
+      "description": "1 on the first try; counts retries.",
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "lease_expires_at": {
+      "description": "ISO 8601 timestamp with a time zone; stored in UTC.",
+      "format": "date-time",
+      "title": "Lease Expires At",
+      "type": "string"
+    },
+    "manifest": {
+      "$ref": "#/$defs/BenchmarkManifest"
+    },
+    "artifacts": {
+      "items": {
+        "$ref": "#/$defs/ArtifactRef"
+      },
+      "minItems": 1,
+      "title": "Artifacts",
+      "type": "array"
+    },
+    "limits": {
+      "$ref": "#/$defs/JobLimits"
+    }
+  },
+  "required": [
+    "schema_version",
+    "job_id",
+    "kind",
+    "attempt",
+    "lease_expires_at",
+    "manifest",
+    "artifacts",
+    "limits"
+  ],
+  "title": "JobAssignment",
+  "type": "object"
+}

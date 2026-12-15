@@ -1,0 +1,23 @@
+{
+  "schema_version": 2,
+  "manifest_hash": "sha256:478e1214a466d86e2e222484af630a272483650099a498398bec1307ad99d90c",
+  "kind": "measured",
+  "metrics": {
+    "latency_ms_p50": {"value": 41.2, "repeat_values": [41.9, 41.0, 41.2, 41.5, 40.8]},
+    "latency_ms_p99": {"value": 55.3, "repeat_values": [57.1, 54.2, 55.3, 56.0, 53.9]},
+    "e2e_latency_ms_p50": {"value": 52.7, "repeat_values": [53.4, 52.1, 52.7, 53.0, 52.2]},
+    "e2e_latency_ms_p99": {"value": 71.8, "repeat_values": [74.0, 70.9, 71.8, 72.5, 69.7]},
+    "decode_ms_p50": {"value": 4.1, "repeat_values": [4.2, 4.0, 4.1, 4.1, 4.0]},
+    "preprocess_ms_p50": {"value": 3.6, "repeat_values": [3.7, 3.5, 3.6, 3.6, 3.5]},
+    "postprocess_ms_p50": {"value": 2.9, "repeat_values": [3.0, 2.8, 2.9, 2.9, 2.8]},
+    "peak_rss_mb": {"value": 512.0, "repeat_values": [511.2, 512.0, 512.4, 511.9, 512.1]},
+    "peak_accelerator_memory_mb": {
+      "not_measured": "unavailable",
+      "detail": "CPU-only device: no accelerator memory to report"
+    },
+    "temperature_c_max": {"value": 88.0, "repeat_values": [86.0, 88.0, 89.0, 88.0, 87.0]},
+    "throttled_time_fraction": {"value": 0.12, "repeat_values": [0.0, 0.1, 0.12, 0.2, 0.15]}
+  },
+  "estimator": null,
+  "created_at": "2026-12-15T11:05:30Z"
+}

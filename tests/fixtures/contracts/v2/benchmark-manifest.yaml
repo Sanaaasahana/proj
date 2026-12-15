@@ -1,0 +1,50 @@
+# Benchmark manifest, schema version 2. Kept as a compatibility fixture: every later
+# EdgeForge release must still load this file (ADR 0010). Do not edit; add a new one.
+# End-to-end run on the laptop's CPU with thermal sampling and two busy background
+# threads; accelerator memory is requested to show how a CPU-only device answers.
+schema_version: 2
+device:
+  fingerprint_id: sha256:3b9c358f36f0a31b6ad3e14f309c7cf198ac9246e8316f9ce543d5b19ac02b80
+  os: Ubuntu 24.04
+  cpu: Intel(R) Core(TM) i7-1165G7 @ 2.80GHz
+  ram_gb: 16
+runtime:
+  backend: onnxruntime
+  version: "1.22.0"
+  device: CPU
+  threads: 4
+model:
+  artifact: sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+  precision: fp32
+  input_shapes:
+    images: [1, 3, 640, 640]
+protocol:
+  warmup_runs: 20
+  measured_runs: 200
+  repeats: 5
+  concurrency: 1
+  input:
+    kind: dataset
+    artifact: sha256:5d41402abc4b2a76b9719d911017c592ae0c8d4d3c1b2a5e8f7e6d5c4b3a2918
+    sample_count: 200
+  thermal_sample_interval_s: 1.0
+  background:
+    kind: cpu
+    threads: 2
+    duty_cycle: 0.5
+measured:
+  - latency_ms_p50
+  - latency_ms_p99
+  - e2e_latency_ms_p50
+  - e2e_latency_ms_p99
+  - decode_ms_p50
+  - preprocess_ms_p50
+  - postprocess_ms_p50
+  - peak_rss_mb
+  - peak_accelerator_memory_mb
+  - temperature_c_max
+  - throttled_time_fraction
+provenance:
+  edgeforge_version: 0.1.0
+  git_commit: 0123456789abcdef0123456789abcdef01234567
+  started_at: "2026-12-15T16:30:00+05:30"

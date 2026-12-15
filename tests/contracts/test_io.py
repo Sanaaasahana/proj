@@ -97,7 +97,7 @@ def test_validation_errors_are_contract_errors(manifest_data: dict[str, Any]) ->
 @pytest.mark.parametrize(
     ("version", "match"),
     [
-        (2, "newer than this EdgeForge release supports"),
+        (3, "newer than this EdgeForge release supports"),
         (0, "does not exist"),
         (-1, "does not exist"),
         (True, "must be an integer"),
@@ -162,7 +162,7 @@ def test_yaml_dump_reads_back_with_plain_safe_load(manifest: BenchmarkManifest) 
 
     data = yaml.safe_load(dump_document(manifest, "yaml"))
     assert data["runtime"]["version"] == "2025.3.0"
-    assert data["schema_version"] == 1
+    assert data["schema_version"] == 2
 
 
 def test_load_document_accepts_bytes(manifest: BenchmarkManifest) -> None:

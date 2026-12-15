@@ -48,6 +48,14 @@ FIXTURES: list[tuple[str, type[Any]]] = [
 
 
 def _load(name: str) -> dict[str, Any]:
+    """A fixture as current-version data: version 1 files are upgraded on load."""
+    model = dict(FIXTURES)[name]
+    data: dict[str, Any] = load_file(model, V1 / name).model_dump(mode="json")
+    return data
+
+
+def _raw(name: str) -> dict[str, Any]:
+    """A fixture exactly as stored."""
     data: dict[str, Any] = json.loads((V1 / name).read_text(encoding="utf-8"))
     return data
 

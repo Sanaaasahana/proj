@@ -1,13 +1,20 @@
 """Generate the JSON Schema files committed under ``schemas/``.
 
-The files are generated from the Pydantic models, never edited by hand. A test fails if
-the committed files differ from what the models produce (ADR 0010), and
-``edgeforge schemas export`` rewrites them.
+The files for each contract's current version are generated from the Pydantic models,
+never edited by hand. A test fails if the committed files differ from what the models
+produce (ADR 0010), and ``edgeforge schemas export`` rewrites them.
+
+Schemas of earlier versions are frozen: when a contract's version goes up, its last
+generated schema file is copied into ``edgeforge/contracts/frozen_schemas/`` and from
+then on exported byte for byte, so tools that still read old documents keep a schema
+for them.
 """
 
 from __future__ import annotations
 
 import json
+from functools import cache
+from importlib import resources
 from pathlib import Path
 from typing import Any, Final
 
@@ -32,19 +39,40 @@ SCHEMA_ID_BASE: Final = "urn:edgeforge:schema:"
 """Schemas are identified by URN until the project has a domain to publish them under."""
 
 CONTRACT_SCHEMAS: Final[dict[str, type[BaseModel]]] = {
-    "benchmark-manifest.v1.schema.json": BenchmarkManifest,
-    "benchmark-result.v1.schema.json": BenchmarkResult,
+    "benchmark-manifest.v2.schema.json": BenchmarkManifest,
+    "benchmark-result.v2.schema.json": BenchmarkResult,
     "deployment-spec.v1.schema.json": DeploymentSpec,
     "model-passport.v1.schema.json": ModelPassport,
     "agent-registration.v1.schema.json": AgentRegistration,
     "agent-registration-accepted.v1.schema.json": RegistrationAccepted,
-    "agent-job-assignment.v1.schema.json": JobAssignment,
+    "agent-job-assignment.v2.schema.json": JobAssignment,
     "agent-lease-renewal.v1.schema.json": LeaseRenewal,
     "agent-lease-renewed.v1.schema.json": LeaseRenewed,
-    "agent-job-report.v1.schema.json": JobReport,
+    "agent-job-report.v2.schema.json": JobReport,
     "agent-heartbeat.v1.schema.json": AgentHeartbeat,
     "agent-heartbeat-ack.v1.schema.json": HeartbeatAck,
 }
+
+
+@cache
+def frozen_schemas() -> dict[str, str]:
+    """Schema files of earlier contract versions, by file name, exactly as frozen."""
+    folder = resources.files("edgeforge.contracts") / "frozen_schemas"
+    return {
+        entry.name: entry.read_text(encoding="utf-8")
+        for entry in sorted(folder.iterdir(), key=lambda e: e.name)
+        if entry.name.endswith(".schema.json")
+    }
+
+
+def expected_schema_files() -> dict[str, str]:
+    """Every schema file ``schemas/`` must hold, with its exact text."""
+    files = {name: render_schema(name, model) for name, model in CONTRACT_SCHEMAS.items()}
+    overlap = sorted(set(files) & set(frozen_schemas()))
+    if overlap:
+        msg = f"schema files both generated and frozen: {', '.join(overlap)}"
+        raise RuntimeError(msg)
+    return {**files, **frozen_schemas()}
 
 
 def build_schema(filename: str, model: type[BaseModel]) -> dict[str, Any]:
@@ -60,16 +88,15 @@ def render_schema(filename: str, model: type[BaseModel]) -> str:
 
 def stale_schema_files(directory: Path) -> list[str]:
     """Return the names of schema files that are missing, outdated or unexpected."""
+    expected = expected_schema_files()
     stale = []
-    for filename, model in CONTRACT_SCHEMAS.items():
+    for filename, text in expected.items():
         path = directory / filename
-        if not path.is_file() or path.read_text(encoding="utf-8") != render_schema(filename, model):
+        if not path.is_file() or path.read_text(encoding="utf-8") != text:
             stale.append(filename)
     if directory.is_dir():
         stale.extend(
-            sorted(
-                p.name for p in directory.glob("*.schema.json") if p.name not in CONTRACT_SCHEMAS
-            )
+            sorted(p.name for p in directory.glob("*.schema.json") if p.name not in expected)
         )
     return stale
 
@@ -81,17 +108,17 @@ def write_schema_files(directory: Path) -> list[str]:
     a renamed schema cannot linger.
     """
     directory.mkdir(parents=True, exist_ok=True)
+    expected = expected_schema_files()
     changed = []
-    for filename, model in CONTRACT_SCHEMAS.items():
+    for filename, text in expected.items():
         path = directory / filename
-        text = render_schema(filename, model)
         if not path.is_file() or path.read_text(encoding="utf-8") != text:
             # newline="\n" keeps the bytes identical on Windows and Linux.
             with path.open("w", encoding="utf-8", newline="\n") as handle:
                 handle.write(text)
             changed.append(filename)
     for orphan in directory.glob("*.schema.json"):
-        if orphan.name not in CONTRACT_SCHEMAS:
+        if orphan.name not in expected:
             orphan.unlink()
             changed.append(orphan.name)
     return changed

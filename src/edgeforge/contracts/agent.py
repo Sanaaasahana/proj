@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import uuid
 from enum import StrEnum
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     AnyHttpUrl,
@@ -54,9 +54,16 @@ from edgeforge.contracts.benchmark import (
     DatasetInput,
     ResultKind,
     check_result_matches_manifest,
+    upgrade_manifest_document,
+    upgrade_result_document,
 )
 
 AGENT_PROTOCOL_VERSION = 1
+"""Schema version of the agent messages that embed no benchmark document."""
+JOB_ASSIGNMENT_SCHEMA_VERSION = 2
+"""Version 2 embeds a version 2 benchmark manifest (ADR 0017)."""
+JOB_REPORT_SCHEMA_VERSION = 2
+"""Version 2 embeds a version 2 benchmark result (ADR 0017)."""
 
 HEARTBEAT_INTERVAL_S = 15.0
 """How often an agent sends an :class:`AgentHeartbeat` (ADR 0016)."""
@@ -214,7 +221,7 @@ class JobLimits(ContractModel):
 class JobAssignment(ContractModel):
     """A claimed job, sent by the server in answer to a poll."""
 
-    schema_version: Literal[1]
+    schema_version: Literal[2]
     job_id: uuid.UUID
     kind: Literal["benchmark"]
     attempt: PositiveInt = Field(description="1 on the first try; counts retries.")
@@ -319,7 +326,7 @@ JobOutcome = Annotated[JobSucceeded | JobFailed, Field(discriminator="outcome")]
 class JobReport(ContractModel):
     """Sent by the agent when a job ends."""
 
-    schema_version: Literal[1]
+    schema_version: Literal[2]
     job_id: uuid.UUID
     attempt: PositiveInt
     report: JobOutcome
@@ -361,6 +368,19 @@ class HeartbeatAck(ContractModel):
     heartbeat_interval_s: FinitePositiveFloat = Field(
         le=300, description="When to send the next heartbeat; the server may slow agents down."
     )
+
+
+def upgrade_job_assignment_v1(data: dict[str, Any]) -> dict[str, Any]:
+    """Upgrade a version 1 assignment: only its embedded manifest changed."""
+    return {**data, "manifest": upgrade_manifest_document(data.get("manifest"))}
+
+
+def upgrade_job_report_v1(data: dict[str, Any]) -> dict[str, Any]:
+    """Upgrade a version 1 report: only an embedded success result changed."""
+    report = data.get("report")
+    if isinstance(report, dict) and "result" in report:
+        report = {**report, "result": upgrade_result_document(report["result"])}
+    return {**data, "report": report}
 
 
 class ReportMismatchError(ValueError):

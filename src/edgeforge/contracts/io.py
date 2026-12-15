@@ -24,6 +24,8 @@ from pydantic import BaseModel, ValidationError
 
 from edgeforge.contracts.agent import (
     AGENT_PROTOCOL_VERSION,
+    JOB_ASSIGNMENT_SCHEMA_VERSION,
+    JOB_REPORT_SCHEMA_VERSION,
     AgentHeartbeat,
     AgentRegistration,
     HeartbeatAck,
@@ -32,12 +34,16 @@ from edgeforge.contracts.agent import (
     LeaseRenewal,
     LeaseRenewed,
     RegistrationAccepted,
+    upgrade_job_assignment_v1,
+    upgrade_job_report_v1,
 )
 from edgeforge.contracts.benchmark import (
     MANIFEST_SCHEMA_VERSION,
     RESULT_SCHEMA_VERSION,
     BenchmarkManifest,
     BenchmarkResult,
+    upgrade_manifest_v1,
+    upgrade_result_v1,
 )
 from edgeforge.contracts.deployment import DEPLOYMENT_SCHEMA_VERSION, DeploymentSpec
 from edgeforge.contracts.passport import PASSPORT_SCHEMA_VERSION, ModelPassport
@@ -179,8 +185,14 @@ class _ContractSpec:
 
 
 _CONTRACTS: Final[dict[type[BaseModel], _ContractSpec]] = {
-    BenchmarkManifest: _ContractSpec(BenchmarkManifest, MANIFEST_SCHEMA_VERSION, {}),
-    BenchmarkResult: _ContractSpec(BenchmarkResult, RESULT_SCHEMA_VERSION, {}),
+    BenchmarkManifest: _ContractSpec(
+        BenchmarkManifest, MANIFEST_SCHEMA_VERSION, {1: upgrade_manifest_v1}
+    ),
+    BenchmarkResult: _ContractSpec(BenchmarkResult, RESULT_SCHEMA_VERSION, {1: upgrade_result_v1}),
+    JobAssignment: _ContractSpec(
+        JobAssignment, JOB_ASSIGNMENT_SCHEMA_VERSION, {1: upgrade_job_assignment_v1}
+    ),
+    JobReport: _ContractSpec(JobReport, JOB_REPORT_SCHEMA_VERSION, {1: upgrade_job_report_v1}),
     DeploymentSpec: _ContractSpec(DeploymentSpec, DEPLOYMENT_SCHEMA_VERSION, {}),
     ModelPassport: _ContractSpec(ModelPassport, PASSPORT_SCHEMA_VERSION, {}),
     **{
@@ -188,10 +200,8 @@ _CONTRACTS: Final[dict[type[BaseModel], _ContractSpec]] = {
         for message in (
             AgentRegistration,
             RegistrationAccepted,
-            JobAssignment,
             LeaseRenewal,
             LeaseRenewed,
-            JobReport,
             AgentHeartbeat,
             HeartbeatAck,
         )
