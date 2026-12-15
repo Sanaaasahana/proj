@@ -15,9 +15,11 @@ classifiers = [
 ]
 dependencies = [
     "alembic>=1.16",
+    "numpy>=2.2",
     "psutil>=7.0",
     "pydantic>=2.11",
     "pyyaml>=6.0.2",
+    "scipy>=1.15",
     "sqlalchemy>=2.1",
 ]
 
@@ -38,6 +40,7 @@ dev = [
     "types-jsonschema>=4.26.0.20261006",
     "types-psutil>=7.2.2.20261206",
     "types-pyyaml>=6.0.12.20261206",
+    "scipy-stubs>=1.17.1.5",
 ]
 
 [build-system]

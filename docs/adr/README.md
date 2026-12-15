@@ -37,3 +37,4 @@ was decided, why, and what would make us revisit it.
 | [0017](0017-benchmark-manifest-v2.md) | Benchmark manifest and result version 2, and how old versions upgrade | Accepted |
 | [0018](0018-split-registry-and-content-hashed-splits.md) | Split registry with content-hashed, frozen dataset splits | Accepted |
 | [0019](0019-immutable-research-records.md) | Registered hypotheses and protocols are immutable, hash-pinned records | Accepted |
+| [0020](0020-statistics-with-scipy.md) | Experiment statistics on NumPy and SciPy, resampling devices | Accepted |
