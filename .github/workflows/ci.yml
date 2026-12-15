@@ -92,3 +92,32 @@ jobs:
         run: uv sync --python ${{ matrix.python }}
       - name: Pytest (database)
         run: uv run pytest tests/db
+
+  web:
+    name: Web UI (lint, type check, test, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          # Uses the pnpm version pinned in web/package.json "packageManager".
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: ESLint
+        run: pnpm lint
+      - name: Type check
+        run: pnpm typecheck
+      - name: Vitest
+        run: pnpm test
+      - name: Build
+        run: pnpm exec vite build

@@ -24,3 +24,7 @@ Thumbs.db
 .env.*
 *.db
 *.sqlite3
+
+# Web UI (web/)
+web/node_modules/
+web/dist/
