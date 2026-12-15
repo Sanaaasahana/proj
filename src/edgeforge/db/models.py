@@ -1,8 +1,8 @@
 """Phase 0 tables: devices, artifacts, jobs and benchmark results.
 
-Users, invitations and tokens arrive with the server in Phase 2. Job claiming and
-leases are implemented on top of the ``jobs`` table with the queue (next step); this
-module only defines the schema and its invariants.
+Users, invitations and tokens arrive with the server. Job claiming, leases and
+idempotent reports live in :mod:`edgeforge.db.queue`, device heartbeats in
+:mod:`edgeforge.db.devices`; this module only defines the schema and its invariants.
 
 String columns that hold enumerations use CHECK constraints rather than native enum
 types, so adding a value is a one-line migration on both databases.
@@ -103,6 +103,10 @@ class Job(Base):
             "(lease_owner IS NULL) = (lease_expires_at IS NULL)", name="lease_complete"
         ),
         CheckConstraint("status != 'running' OR lease_owner IS NOT NULL", name="running_has_lease"),
+        CheckConstraint(
+            "(report_attempt IS NULL) = (report_digest IS NULL)", name="report_complete"
+        ),
+        CheckConstraint(_digest_check("report_digest"), name="report_digest_format"),
         Index("ix_jobs_claim", "status", "priority", "created_at"),
         Index("ix_jobs_lease_expires_at", "lease_expires_at"),
     )
@@ -124,6 +128,10 @@ class Job(Base):
     lease_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
     result: Mapped[dict[str, Any] | None] = mapped_column(JSONDocument, default=None)
     error: Mapped[dict[str, Any] | None] = mapped_column(JSONDocument, default=None)
+    report_attempt: Mapped[int | None] = mapped_column(Integer, default=None)
+    """Attempt whose report was last recorded; with ``report_digest``, makes reports
+    idempotent (ADR 0016)."""
+    report_digest: Mapped[str | None] = mapped_column(String(DIGEST_LENGTH), default=None)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)

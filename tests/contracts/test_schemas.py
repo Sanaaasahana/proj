@@ -57,6 +57,8 @@ def _load_fixture(path: Path) -> object:
         ("agent-job-assignment.json", "agent-job-assignment.v1.schema.json"),
         ("agent-job-report-succeeded.json", "agent-job-report.v1.schema.json"),
         ("agent-job-report-failed.json", "agent-job-report.v1.schema.json"),
+        ("agent-heartbeat.json", "agent-heartbeat.v1.schema.json"),
+        ("agent-heartbeat-ack.json", "agent-heartbeat-ack.v1.schema.json"),
     ],
 )
 def test_fixtures_validate_against_committed_schema(fixture: str, schema_file: str) -> None:

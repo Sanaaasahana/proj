@@ -15,6 +15,7 @@ which is enough for local mode.
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -22,10 +23,11 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import Engine, and_, insert, or_, select, update
+from sqlalchemy import Connection, Engine, and_, insert, or_, select, update
 from sqlalchemy.sql.elements import ColumnElement
 
 from edgeforge.db.coltypes import utcnow
+from edgeforge.db.devices import touch_device
 from edgeforge.db.models import Job, JobStatus
 
 MAX_LEASE_SECONDS = 24 * 3600
@@ -59,6 +61,34 @@ class LeaseState(StrEnum):
     """The claimant no longer holds this job (expired, requeued or finished)."""
 
 
+class SubmissionState(StrEnum):
+    """What happened to a submitted job report."""
+
+    RECORDED = "recorded"
+    """The report was stored and the job moved on."""
+    DUPLICATE = "duplicate"
+    """The same report was already stored for this attempt; nothing changed."""
+    CONFLICT = "conflict"
+    """A different report was already stored for this attempt; nothing changed."""
+    REJECTED = "rejected"
+    """The claimant no longer holds the job (stale attempt, expired lease that was
+    reclaimed, cancelled or unknown job); nothing changed."""
+
+
+@dataclass(frozen=True)
+class Submission:
+    """Result of :meth:`JobQueue.complete` and :meth:`JobQueue.fail`."""
+
+    state: SubmissionState
+    status: JobStatus | None = None
+    """The job's new status when ``state`` is ``RECORDED``, otherwise None."""
+
+    @property
+    def accepted(self) -> bool:
+        """True when the agent can forget the report: stored now or before."""
+        return self.state in {SubmissionState.RECORDED, SubmissionState.DUPLICATE}
+
+
 @dataclass(frozen=True)
 class Renewal:
     """Result of :meth:`JobQueue.renew`."""
@@ -70,6 +100,15 @@ class Renewal:
 def _check_lease_seconds(lease_seconds: float) -> None:
     if not 0 < lease_seconds <= MAX_LEASE_SECONDS:
         msg = f"lease_seconds must be in (0, {MAX_LEASE_SECONDS}], got {lease_seconds}"
+        raise ValueError(msg)
+
+
+_DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+def _check_digest(digest: str) -> None:
+    if not _DIGEST.fullmatch(digest):
+        msg = "report_digest must be 'sha256:' followed by 64 lowercase hex digits"
         raise ValueError(msg)
 
 
@@ -163,6 +202,9 @@ class JobQueue:
         no device or to ``device_id``, and it needs no backend or one in ``backends``.
         Higher ``priority`` goes first, then older jobs.
 
+        A claim that names ``device_id`` also counts as contact from that device (ADR
+        0016) and raises :class:`UnknownDeviceError` if it is not registered.
+
         On PostgreSQL, None can also mean every eligible job was locked by another
         claimant at that instant; callers poll, so the next poll picks up what is left.
         """
@@ -222,6 +264,8 @@ class JobQueue:
             )
         )
         with self._engine.begin() as conn:
+            if device_id is not None:
+                touch_device(conn, device_id, now)
             row = conn.execute(statement).one_or_none()
         if row is None:
             return None
@@ -271,13 +315,23 @@ class JobQueue:
         return Renewal(LeaseState.CANCELLED if cancelled else LeaseState.LOST)
 
     def complete(
-        self, job_id: uuid.UUID, *, owner: str, attempt: int, result: dict[str, Any]
-    ) -> bool:
-        """Mark a held job as succeeded. False if the claimant no longer holds it.
+        self,
+        job_id: uuid.UUID,
+        *,
+        owner: str,
+        attempt: int,
+        result: dict[str, Any],
+        report_digest: str,
+    ) -> Submission:
+        """Record a held job's success.
 
-        A lease that has expired but not yet been reclaimed by :meth:`requeue_expired`
-        still counts as held: the work is done, so accepting it wastes nothing.
+        ``report_digest`` identifies the report (the SHA-256 of its canonical JSON), so
+        a report sent twice is recorded once: the second call returns ``DUPLICATE`` and
+        changes nothing. A lease that has expired but not yet been reclaimed by
+        :meth:`requeue_expired` still counts as held: the work is done, so accepting it
+        wastes nothing.
         """
+        _check_digest(report_digest)
         now = self._clock()
         with self._engine.begin() as conn:
             done = conn.execute(
@@ -289,11 +343,15 @@ class JobQueue:
                     error=None,
                     lease_owner=None,
                     lease_expires_at=None,
+                    report_attempt=attempt,
+                    report_digest=report_digest,
                     updated_at=now,
                     finished_at=now,
                 )
             )
-        return done.rowcount == 1
+            if done.rowcount == 1:
+                return Submission(SubmissionState.RECORDED, JobStatus.SUCCEEDED)
+            return self._not_held(conn, job_id, attempt, report_digest)
 
     def fail(
         self,
@@ -303,42 +361,54 @@ class JobQueue:
         attempt: int,
         error: dict[str, Any],
         retryable: bool,
-    ) -> JobStatus | None:
+        report_digest: str,
+    ) -> Submission:
         """Record a failure of a held job.
 
         A retryable failure with attempts left puts the job back in the queue;
-        otherwise it fails for good. Returns the new status, or None if the claimant no
-        longer holds the job.
+        otherwise it fails for good. Repeats are handled as in :meth:`complete`.
         """
+        _check_digest(report_digest)
         now = self._clock()
+        recorded = {
+            "error": error,
+            "lease_owner": None,
+            "lease_expires_at": None,
+            "report_attempt": attempt,
+            "report_digest": report_digest,
+            "updated_at": now,
+        }
         with self._engine.begin() as conn:
             if retryable:
                 requeued = conn.execute(
                     update(Job)
                     .where(self._held(job_id, owner, attempt), Job.attempts < Job.max_attempts)
-                    .values(
-                        status=JobStatus.QUEUED.value,
-                        error=error,
-                        lease_owner=None,
-                        lease_expires_at=None,
-                        updated_at=now,
-                    )
+                    .values(status=JobStatus.QUEUED.value, **recorded)
                 )
                 if requeued.rowcount == 1:
-                    return JobStatus.QUEUED
+                    return Submission(SubmissionState.RECORDED, JobStatus.QUEUED)
             failed = conn.execute(
                 update(Job)
                 .where(self._held(job_id, owner, attempt))
-                .values(
-                    status=JobStatus.FAILED.value,
-                    error=error,
-                    lease_owner=None,
-                    lease_expires_at=None,
-                    updated_at=now,
-                    finished_at=now,
-                )
+                .values(status=JobStatus.FAILED.value, finished_at=now, **recorded)
             )
-        return JobStatus.FAILED if failed.rowcount == 1 else None
+            if failed.rowcount == 1:
+                return Submission(SubmissionState.RECORDED, JobStatus.FAILED)
+            return self._not_held(conn, job_id, attempt, report_digest)
+
+    @staticmethod
+    def _not_held(
+        conn: Connection, job_id: uuid.UUID, attempt: int, report_digest: str
+    ) -> Submission:
+        """Classify a report from a claimant that no longer holds the job."""
+        row = conn.execute(
+            select(Job.report_attempt, Job.report_digest).where(Job.id == job_id)
+        ).one_or_none()
+        if row is None or row.report_attempt != attempt:
+            return Submission(SubmissionState.REJECTED)
+        if row.report_digest == report_digest:
+            return Submission(SubmissionState.DUPLICATE)
+        return Submission(SubmissionState.CONFLICT)
 
     def requeue_expired(self) -> tuple[int, int]:
         """Return expired-lease jobs to the queue, or fail those out of attempts.

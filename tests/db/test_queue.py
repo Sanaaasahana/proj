@@ -11,10 +11,21 @@ import pytest
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from edgeforge.db import Device, Job, JobQueue, JobStatus, LeaseState
+from edgeforge.db import (
+    Device,
+    Job,
+    JobQueue,
+    JobStatus,
+    LeaseState,
+    Submission,
+    SubmissionState,
+    UnknownDeviceError,
+)
 from edgeforge.db.queue import MAX_LEASE_SECONDS
 
 T0 = datetime(2026, 12, 15, 9, 0, tzinfo=UTC)
+D1 = "sha256:" + "1" * 64
+D2 = "sha256:" + "2" * 64
 
 
 class FakeClock:
@@ -203,7 +214,11 @@ def test_complete_records_result_and_clears_lease(
     claimed = queue.claim(owner="w", kinds=["compile"])
     assert claimed is not None
     clock.advance(10)
-    assert queue.complete(claimed.id, owner="w", attempt=1, result={"ok": True})
+    submission = queue.complete(
+        claimed.id, owner="w", attempt=1, result={"ok": True}, report_digest=D1
+    )
+    assert submission == Submission(SubmissionState.RECORDED, JobStatus.SUCCEEDED)
+    assert submission.accepted
 
     stored = _job(migrated, claimed.id)
     assert stored.status == JobStatus.SUCCEEDED
@@ -212,9 +227,23 @@ def test_complete_records_result_and_clears_lease(
     assert stored.lease_expires_at is None
     assert stored.finished_at == T0 + timedelta(seconds=10)
 
-    # A second report, or one from someone else, changes nothing.
-    assert not queue.complete(claimed.id, owner="w", attempt=1, result={"ok": False})
-    assert _job(migrated, claimed.id).result == {"ok": True}
+    assert stored.report_attempt == 1
+    assert stored.report_digest == D1
+
+    # The same report again is accepted and changes nothing.
+    clock.advance(5)
+    again = queue.complete(claimed.id, owner="w", attempt=1, result={"ok": True}, report_digest=D1)
+    assert again == Submission(SubmissionState.DUPLICATE)
+    assert again.accepted
+    # A different report for the same attempt is refused and changes nothing.
+    other = queue.complete(claimed.id, owner="w", attempt=1, result={"ok": False}, report_digest=D2)
+    assert other == Submission(SubmissionState.CONFLICT)
+    assert not other.accepted
+    stored = _job(migrated, claimed.id)
+    assert stored.result == {"ok": True}
+    assert stored.report_digest == D1
+    assert stored.finished_at == T0 + timedelta(seconds=10)
+    assert stored.updated_at == T0 + timedelta(seconds=10)
 
 
 def test_stale_claimant_cannot_complete_after_requeue(
@@ -229,11 +258,19 @@ def test_stale_claimant_cannot_complete_after_requeue(
     assert second is not None
     assert second.attempt == 2
 
-    assert not queue.complete(first.id, owner="slow", attempt=1, result={"from": "slow"})
-    assert (
-        queue.fail(first.id, owner="slow", attempt=1, error={"type": "X"}, retryable=False) is None
+    stale = queue.complete(
+        first.id, owner="slow", attempt=1, result={"from": "slow"}, report_digest=D1
     )
-    assert queue.complete(second.id, owner="fast", attempt=2, result={"from": "fast"})
+    assert stale == Submission(SubmissionState.REJECTED)
+    stale = queue.fail(
+        first.id, owner="slow", attempt=1, error={"type": "X"}, retryable=False, report_digest=D1
+    )
+    assert stale == Submission(SubmissionState.REJECTED)
+    assert _job(migrated, first.id).status == JobStatus.RUNNING
+    fresh = queue.complete(
+        second.id, owner="fast", attempt=2, result={"from": "fast"}, report_digest=D2
+    )
+    assert fresh.state == SubmissionState.RECORDED
     assert _job(migrated, first.id).result == {"from": "fast"}
 
 
@@ -245,8 +282,10 @@ def test_same_owner_reclaiming_cannot_use_old_attempt(queue: JobQueue, clock: Fa
     queue.requeue_expired()
     second = queue.claim(owner="w", kinds=["compile"], lease_seconds=10)
     assert second is not None
-    assert not queue.complete(first.id, owner="w", attempt=1, result={})
-    assert queue.complete(second.id, owner="w", attempt=2, result={})
+    old = queue.complete(first.id, owner="w", attempt=1, result={}, report_digest=D1)
+    assert old.state == SubmissionState.REJECTED
+    new = queue.complete(second.id, owner="w", attempt=2, result={}, report_digest=D1)
+    assert new.state == SubmissionState.RECORDED
 
 
 def test_retryable_failure_requeues_until_attempts_run_out(
@@ -256,8 +295,10 @@ def test_retryable_failure_requeues_until_attempts_run_out(
 
     first = queue.claim(owner="w", kinds=["compile"])
     assert first is not None
-    status = queue.fail(job_id, owner="w", attempt=1, error={"type": "Timeout"}, retryable=True)
-    assert status == JobStatus.QUEUED
+    submission = queue.fail(
+        job_id, owner="w", attempt=1, error={"type": "Timeout"}, retryable=True, report_digest=D1
+    )
+    assert submission == Submission(SubmissionState.RECORDED, JobStatus.QUEUED)
     stored = _job(migrated, job_id)
     assert stored.status == JobStatus.QUEUED
     assert stored.error == {"type": "Timeout"}
@@ -267,8 +308,17 @@ def test_retryable_failure_requeues_until_attempts_run_out(
     second = queue.claim(owner="w", kinds=["compile"])
     assert second is not None
     assert second.attempt == 2
-    status = queue.fail(job_id, owner="w", attempt=2, error={"type": "Timeout"}, retryable=True)
-    assert status == JobStatus.FAILED
+    # The first attempt's failure report arrives again while attempt 2 runs.
+    resent = queue.fail(
+        job_id, owner="w", attempt=1, error={"type": "Timeout"}, retryable=True, report_digest=D1
+    )
+    assert resent == Submission(SubmissionState.DUPLICATE)
+    assert _job(migrated, job_id).status == JobStatus.RUNNING
+
+    submission = queue.fail(
+        job_id, owner="w", attempt=2, error={"type": "Timeout"}, retryable=True, report_digest=D2
+    )
+    assert submission == Submission(SubmissionState.RECORDED, JobStatus.FAILED)
     stored = _job(migrated, job_id)
     assert stored.status == JobStatus.FAILED
     assert stored.attempts == 2
@@ -279,10 +329,15 @@ def test_retryable_failure_requeues_until_attempts_run_out(
 def test_non_retryable_failure_fails_immediately(queue: JobQueue, migrated: Engine) -> None:
     job_id = queue.enqueue("compile", {}, max_attempts=5)
     assert queue.claim(owner="w", kinds=["compile"]) is not None
-    status = queue.fail(
-        job_id, owner="w", attempt=1, error={"type": "Unsupported"}, retryable=False
+    submission = queue.fail(
+        job_id,
+        owner="w",
+        attempt=1,
+        error={"type": "Unsupported"},
+        retryable=False,
+        report_digest=D1,
     )
-    assert status == JobStatus.FAILED
+    assert submission == Submission(SubmissionState.RECORDED, JobStatus.FAILED)
     assert _job(migrated, job_id).attempts == 1
 
 
@@ -349,7 +404,8 @@ def test_cancel_running_job_tells_claimant_at_renewal(
 
     assert queue.renew(job_id, owner="w", attempt=1).state == LeaseState.CANCELLED
     assert queue.renew(job_id, owner="other", attempt=1).state == LeaseState.LOST
-    assert not queue.complete(job_id, owner="w", attempt=1, result={})
+    late = queue.complete(job_id, owner="w", attempt=1, result={}, report_digest=D1)
+    assert late == Submission(SubmissionState.REJECTED)
 
     # Expiry never resurrects a cancelled job.
     clock.advance(60)
@@ -360,7 +416,7 @@ def test_cancel_running_job_tells_claimant_at_renewal(
 def test_cancel_finished_job_is_refused(queue: JobQueue, migrated: Engine) -> None:
     job_id = queue.enqueue("compile", {})
     assert queue.claim(owner="w", kinds=["compile"]) is not None
-    assert queue.complete(job_id, owner="w", attempt=1, result={})
+    assert queue.complete(job_id, owner="w", attempt=1, result={}, report_digest=D1).accepted
     assert not queue.cancel(job_id)
     assert _job(migrated, job_id).status == JobStatus.SUCCEEDED
 
@@ -383,7 +439,10 @@ def test_competing_claimants_each_job_claimed_once(migrated: Engine) -> None:
         try:
             start.wait()
             while (job := queue.claim(owner=name, kinds=["compile"])) is not None:
-                assert queue.complete(job.id, owner=name, attempt=job.attempt, result={})
+                done = queue.complete(
+                    job.id, owner=name, attempt=job.attempt, result={}, report_digest=D1
+                )
+                assert done.state == SubmissionState.RECORDED
                 with lock:
                     claimed.append(job.id)
         except BaseException as exc:
@@ -440,3 +499,43 @@ def test_lease_length_is_bounded(queue: JobQueue, lease_seconds: float) -> None:
 def test_owner_is_bounded(queue: JobQueue, owner: str) -> None:
     with pytest.raises(ValueError, match="owner"):
         queue.claim(owner=owner, kinds=["compile"])
+
+
+@pytest.mark.parametrize(
+    "digest", ["", "sha256:" + "A" * 64, "sha256:" + "1" * 63, "md5:" + "1" * 64]
+)
+def test_report_digest_is_validated(queue: JobQueue, digest: str) -> None:
+    job_id = queue.enqueue("compile", {})
+    assert queue.claim(owner="w", kinds=["compile"]) is not None
+    with pytest.raises(ValueError, match="report_digest"):
+        queue.complete(job_id, owner="w", attempt=1, result={}, report_digest=digest)
+    with pytest.raises(ValueError, match="report_digest"):
+        queue.fail(job_id, owner="w", attempt=1, error={}, retryable=False, report_digest=digest)
+
+
+def test_report_for_unknown_job_is_rejected(queue: JobQueue) -> None:
+    unknown = uuid.uuid4()
+    done = queue.complete(unknown, owner="w", attempt=1, result={}, report_digest=D1)
+    assert done == Submission(SubmissionState.REJECTED)
+
+
+# -- claims count as device contact ----------------------------------------------------
+
+
+def test_claim_by_device_records_contact(
+    queue: JobQueue, migrated: Engine, clock: FakeClock
+) -> None:
+    device = _device(migrated)
+    clock.advance(7)
+    assert queue.claim(owner="agent", kinds=["benchmark"], device_id=device) is None
+    with Session(migrated) as session:
+        seen = session.scalars(select(Device.last_seen_at).where(Device.id == device)).one()
+    assert seen == T0 + timedelta(seconds=7)
+
+
+def test_claim_by_unknown_device_is_refused(queue: JobQueue) -> None:
+    queue.enqueue("benchmark", {})
+    with pytest.raises(UnknownDeviceError):
+        queue.claim(owner="agent", kinds=["benchmark"], device_id=uuid.uuid4())
+    # The refused claim took nothing.
+    assert queue.claim(owner="worker", kinds=["benchmark"]) is not None

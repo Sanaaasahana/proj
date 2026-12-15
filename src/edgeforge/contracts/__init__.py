@@ -1,9 +1,11 @@
 """Versioned data contracts shared by every part of EdgeForge (ADR 0010)."""
 
 from edgeforge.contracts.agent import (
+    AgentHeartbeat,
     AgentRegistration,
     DeviceFingerprint,
     FailureCode,
+    HeartbeatAck,
     JobAssignment,
     JobFailed,
     JobReport,
@@ -12,6 +14,7 @@ from edgeforge.contracts.agent import (
     LeaseRenewed,
     RegistrationAccepted,
     ReportMismatchError,
+    RunningJob,
     check_report_matches_assignment,
 )
 from edgeforge.contracts.benchmark import (
@@ -60,6 +63,7 @@ from edgeforge.contracts.passport import (
 
 __all__ = [
     "Adaptation",
+    "AgentHeartbeat",
     "AgentRegistration",
     "BenchmarkManifest",
     "BenchmarkResult",
@@ -71,6 +75,7 @@ __all__ = [
     "DeviceInfo",
     "Estimator",
     "FailureCode",
+    "HeartbeatAck",
     "JobAssignment",
     "JobFailed",
     "JobReport",
@@ -94,6 +99,7 @@ __all__ = [
     "ReportMismatchError",
     "ResultKind",
     "ResultMismatchError",
+    "RunningJob",
     "RuntimeInfo",
     "StreamPriority",
     "Task",

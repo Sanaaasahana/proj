@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:edgeforge:schema:agent-heartbeat.v1.schema.json",
+  "$defs": {
+    "RunningJob": {
+      "additionalProperties": false,
+      "description": "A job the agent is working on, as listed in a heartbeat.",
+      "properties": {
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "attempt": {
+          "minimum": 1,
+          "title": "Attempt",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "job_id",
+        "attempt"
+      ],
+      "title": "RunningJob",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Sent every ``HEARTBEAT_INTERVAL_S`` seconds, whether or not the agent is busy.\n\nIt says the device is reachable. It does not renew job leases: those are renewed\nby :class:`LeaseRenewal`, which carries progress.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "device_id": {
+      "format": "uuid",
+      "title": "Device Id",
+      "type": "string"
+    },
+    "sent_at": {
+      "description": "Agent clock; for diagnosing clock skew only.",
+      "format": "date-time",
+      "title": "Sent At",
+      "type": "string"
+    },
+    "running": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/RunningJob"
+      },
+      "maxItems": 64,
+      "title": "Running",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "device_id",
+    "sent_at"
+  ],
+  "title": "AgentHeartbeat",
+  "type": "object"
+}

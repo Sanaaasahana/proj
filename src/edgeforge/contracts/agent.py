@@ -10,6 +10,11 @@ Device agents run on lab machines and talk to the server over outbound HTTPS onl
 3. While running, the agent sends :class:`LeaseRenewal` messages; each answer
    (:class:`LeaseRenewed`) extends the lease or tells the agent to cancel.
 4. The agent posts a :class:`JobReport`: a measured result or a structured failure.
+   Posting the same report again is harmless: the server records it once.
+
+Separately, every agent sends an :class:`AgentHeartbeat` every
+``HEARTBEAT_INTERVAL_S`` seconds, busy or idle; a device that misses
+``MISSED_HEARTBEATS_OFFLINE`` in a row is shown offline (ADR 0016).
 
 A job whose lease runs out without a report goes back to the queue, so a dropped
 network or a crashed device never loses a job silently. The HTTP endpoints arrive with
@@ -52,6 +57,11 @@ from edgeforge.contracts.benchmark import (
 )
 
 AGENT_PROTOCOL_VERSION = 1
+
+HEARTBEAT_INTERVAL_S = 15.0
+"""How often an agent sends an :class:`AgentHeartbeat` (ADR 0016)."""
+MISSED_HEARTBEATS_OFFLINE = 3
+"""A device that misses this many heartbeats in a row is offline (ADR 0016)."""
 
 CpuFlag = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_.]{1,32}$", strict=True)]
 
@@ -313,6 +323,44 @@ class JobReport(ContractModel):
     job_id: uuid.UUID
     attempt: PositiveInt
     report: JobOutcome
+
+
+class RunningJob(ContractModel):
+    """A job the agent is working on, as listed in a heartbeat."""
+
+    job_id: uuid.UUID
+    attempt: PositiveInt
+
+
+class AgentHeartbeat(ContractModel):
+    """Sent every ``HEARTBEAT_INTERVAL_S`` seconds, whether or not the agent is busy.
+
+    It says the device is reachable. It does not renew job leases: those are renewed
+    by :class:`LeaseRenewal`, which carries progress.
+    """
+
+    schema_version: Literal[1]
+    device_id: uuid.UUID
+    sent_at: UtcDatetime = Field(description="Agent clock; for diagnosing clock skew only.")
+    running: tuple[RunningJob, ...] = Field(default=(), max_length=64)
+
+    @field_validator("running")
+    @classmethod
+    def _jobs_unique(cls, running: tuple[RunningJob, ...]) -> tuple[RunningJob, ...]:
+        ids = [job.job_id for job in running]
+        if len(set(ids)) != len(ids):
+            msg = "a job may appear only once in running"
+            raise ValueError(msg)
+        return running
+
+
+class HeartbeatAck(ContractModel):
+    """The server's answer to a heartbeat."""
+
+    schema_version: Literal[1]
+    heartbeat_interval_s: FinitePositiveFloat = Field(
+        le=300, description="When to send the next heartbeat; the server may slow agents down."
+    )
 
 
 class ReportMismatchError(ValueError):

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:edgeforge:schema:agent-heartbeat-ack.v1.schema.json",
+  "additionalProperties": false,
+  "description": "The server's answer to a heartbeat.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "heartbeat_interval_s": {
+      "description": "When to send the next heartbeat; the server may slow agents down.",
+      "exclusiveMinimum": 0,
+      "maximum": 300,
+      "title": "Heartbeat Interval S",
+      "type": "number"
+    }
+  },
+  "required": [
+    "schema_version",
+    "heartbeat_interval_s"
+  ],
+  "title": "HeartbeatAck",
+  "type": "object"
+}
