@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "agent_version": "0.0.1",
+  "fingerprint": {
+    "machine_id": "6f1c2a8e-3b4d-4e5f-9a0b-1c2d3e4f5a6b",
+    "hostname": "lab-pi-01",
+    "os": {
+      "name": "Raspberry Pi OS",
+      "version": "12",
+      "kernel": "6.6.51-v8+"
+    },
+    "cpu": {
+      "model": "Cortex-A76",
+      "architecture": "aarch64",
+      "physical_cores": 4,
+      "logical_cores": 4,
+      "flags": [
+        "asimd",
+        "fp",
+        "neon"
+      ]
+    },
+    "ram_bytes": 8589934592,
+    "accelerators": [
+      {
+        "kind": "npu",
+        "vendor": "Hailo",
+        "model": "Hailo-8",
+        "driver_version": "4.20.0",
+        "memory_bytes": null
+      }
+    ],
+    "runtimes": {
+      "onnxruntime": "1.22.0"
+    },
+    "fingerprint_id": "sha256:2f72fe02750cca39d9ec8a569f497515fa94649ffeefdfd287de59e29f695593"
+  },
+  "capabilities": [
+    {
+      "backend": "onnxruntime",
+      "device": "cpu",
+      "version": "1.22.0"
+    },
+    {
+      "backend": "hailort",
+      "device": "hailo:0",
+      "version": "4.20.0"
+    }
+  ],
+  "max_concurrent_jobs": 1
+}

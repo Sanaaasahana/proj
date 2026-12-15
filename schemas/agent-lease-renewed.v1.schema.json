@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:edgeforge:schema:agent-lease-renewed.v1.schema.json",
+  "additionalProperties": false,
+  "description": "The server's answer to a renewal.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "cancel": {
+      "description": "True when the job was cancelled; stop and report 'cancelled'.",
+      "title": "Cancel",
+      "type": "boolean"
+    },
+    "lease_expires_at": {
+      "description": "New expiry; ignore when cancelling.",
+      "format": "date-time",
+      "title": "Lease Expires At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "cancel",
+    "lease_expires_at"
+  ],
+  "title": "LeaseRenewed",
+  "type": "object"
+}

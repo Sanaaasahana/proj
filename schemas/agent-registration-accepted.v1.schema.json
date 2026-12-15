@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:edgeforge:schema:agent-registration-accepted.v1.schema.json",
+  "additionalProperties": false,
+  "description": "The server's answer to a registration.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "agent_id": {
+      "format": "uuid",
+      "title": "Agent Id",
+      "type": "string"
+    },
+    "device_id": {
+      "format": "uuid",
+      "title": "Device Id",
+      "type": "string"
+    },
+    "long_poll_timeout_s": {
+      "exclusiveMinimum": 0,
+      "maximum": 300,
+      "title": "Long Poll Timeout S",
+      "type": "number"
+    },
+    "lease_renew_interval_s": {
+      "exclusiveMinimum": 0,
+      "maximum": 3600,
+      "title": "Lease Renew Interval S",
+      "type": "number"
+    }
+  },
+  "required": [
+    "schema_version",
+    "agent_id",
+    "device_id",
+    "long_poll_timeout_s",
+    "lease_renew_interval_s"
+  ],
+  "title": "RegistrationAccepted",
+  "type": "object"
+}
