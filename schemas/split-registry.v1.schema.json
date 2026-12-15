@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:edgeforge:schema:split-registry.v1.schema.json",
+  "$defs": {
+    "DatasetSplit": {
+      "additionalProperties": false,
+      "description": "One frozen split: its sample hashes, sorted, and their digest.",
+      "properties": {
+        "role": {
+          "$ref": "#/$defs/SplitRole"
+        },
+        "samples": {
+          "description": "SHA-256 of each sample file's bytes, sorted, no repeats.",
+          "items": {
+            "description": "Lower-case hex SHA-256 digest with a 'sha256:' prefix.",
+            "examples": [
+              "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+            ],
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Samples",
+          "type": "array"
+        },
+        "digest": {
+          "description": "samples_digest(samples); detects edits.",
+          "examples": [
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Digest",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "samples",
+        "digest"
+      ],
+      "title": "DatasetSplit",
+      "type": "object"
+    },
+    "DatasetSplits": {
+      "additionalProperties": false,
+      "description": "The frozen splits of one dataset.",
+      "properties": {
+        "name": {
+          "description": "e.g. 'coco-val2017-subset-a'.",
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "source": {
+          "description": "Where the samples come from, e.g. 'COCO val2017'.",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        },
+        "splits": {
+          "items": {
+            "$ref": "#/$defs/DatasetSplit"
+          },
+          "minItems": 1,
+          "title": "Splits",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "splits"
+      ],
+      "title": "DatasetSplits",
+      "type": "object"
+    },
+    "Holdouts": {
+      "additionalProperties": false,
+      "description": "What is held out of training, fixed before any predictor is trained.",
+      "properties": {
+        "devices": {
+          "default": [],
+          "description": "Devices evaluated leave-one-out: each is held out of training in turn.",
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Devices",
+          "type": "array"
+        },
+        "model_families": {
+          "default": [],
+          "description": "Model families never used for training, only for evaluation.",
+          "items": {
+            "description": "Lower-case identifier: letters, digits, '_', '.', '-'; at most 64.",
+            "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+            "type": "string"
+          },
+          "title": "Model Families",
+          "type": "array"
+        }
+      },
+      "title": "Holdouts",
+      "type": "object"
+    },
+    "SplitRole": {
+      "description": "What a split may be used for. Only ``final_test`` feeds reported results.",
+      "enum": [
+        "train",
+        "calibration",
+        "tuning",
+        "final_test"
+      ],
+      "title": "SplitRole",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Every frozen dataset split and holdout used by EdgeForge's experiments.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "datasets": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/DatasetSplits"
+      },
+      "title": "Datasets",
+      "type": "array"
+    },
+    "holdouts": {
+      "$ref": "#/$defs/Holdouts"
+    }
+  },
+  "required": [
+    "schema_version"
+  ],
+  "title": "SplitRegistry",
+  "type": "object"
+}

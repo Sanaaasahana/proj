@@ -33,6 +33,7 @@ from edgeforge.contracts.agent import (
 from edgeforge.contracts.benchmark import BenchmarkManifest, BenchmarkResult
 from edgeforge.contracts.deployment import DeploymentSpec
 from edgeforge.contracts.passport import ModelPassport
+from edgeforge.contracts.research import SplitRegistry
 
 JSON_SCHEMA_DIALECT: Final = "https://json-schema.org/draft/2020-12/schema"
 SCHEMA_ID_BASE: Final = "urn:edgeforge:schema:"
@@ -43,6 +44,7 @@ CONTRACT_SCHEMAS: Final[dict[str, type[BaseModel]]] = {
     "benchmark-result.v2.schema.json": BenchmarkResult,
     "deployment-spec.v1.schema.json": DeploymentSpec,
     "model-passport.v1.schema.json": ModelPassport,
+    "split-registry.v1.schema.json": SplitRegistry,
     "agent-registration.v1.schema.json": AgentRegistration,
     "agent-registration-accepted.v1.schema.json": RegistrationAccepted,
     "agent-job-assignment.v2.schema.json": JobAssignment,
