@@ -45,7 +45,53 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Write nothing; exit 1 if any file is missing or out of date.",
     )
+
+    device = commands.add_parser("device", help="Inspect this machine as an agent sees it.")
+    device_commands = device.add_subparsers(dest="device_command", metavar="ACTION")
+    discover = device_commands.add_parser(
+        "discover",
+        help="Print this machine's fingerprint and hardware inventory as JSON.",
+        description=(
+            "Print the device fingerprint plus the PCI/USB inventory and any warnings. "
+            "Creates the agent's machine id on first use."
+        ),
+    )
+    discover.add_argument(
+        "--home",
+        type=Path,
+        default=None,
+        help="Agent state directory holding the machine id (default: per-user state dir).",
+    )
+    discover.add_argument(
+        "--bench",
+        action="store_true",
+        help="Also run about a second of CPU microbenchmarks (matmul, memory copy).",
+    )
     return parser
+
+
+def _device_discover(home: Path | None, *, bench: bool) -> int:
+    import json  # noqa: PLC0415
+    from dataclasses import asdict  # noqa: PLC0415
+
+    from edgeforge.agent.fingerprint import DiscoveryError, discover  # noqa: PLC0415
+    from edgeforge.agent.identity import (  # noqa: PLC0415
+        MachineIdError,
+        default_agent_home,
+        load_or_create_machine_id,
+    )
+    from edgeforge.agent.microbench import run_microbenchmarks  # noqa: PLC0415
+
+    try:
+        machine_id = load_or_create_machine_id(home or default_agent_home())
+        report: dict[str, object] = discover(machine_id).to_json()
+    except (DiscoveryError, MachineIdError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if bench:
+        report["microbenchmarks"] = [asdict(m) for m in run_microbenchmarks()]
+    print(json.dumps(report, indent=2))
+    return 0
 
 
 def _schemas_export(directory: Path, *, check: bool) -> int:
@@ -74,6 +120,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "schemas" and args.schemas_command == "export":
         return _schemas_export(args.dir, check=args.check)
+    if args.command == "device" and args.device_command == "discover":
+        return _device_discover(args.home, bench=args.bench)
     # A command group without an action, or no command at all: show help, fail.
     parser.print_help(sys.stderr)
     return 2

@@ -38,3 +38,4 @@ was decided, why, and what would make us revisit it.
 | [0018](0018-split-registry-and-content-hashed-splits.md) | Split registry with content-hashed, frozen dataset splits | Accepted |
 | [0019](0019-immutable-research-records.md) | Registered hypotheses and protocols are immutable, hash-pinned records | Accepted |
 | [0020](0020-statistics-with-scipy.md) | Experiment statistics on NumPy and SciPy, resampling devices | Accepted |
+| [0021](0021-device-fingerprint-discovery.md) | Device fingerprint and basic hardware discovery | Accepted |

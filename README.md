@@ -41,6 +41,13 @@ uv run edgeforge schemas export          # rewrite schemas/
 uv run edgeforge schemas export --check  # exit 1 if schemas/ is stale (a test does this too)
 ```
 
+To see what the agent reports about a machine (fingerprint, PCI and USB inventory,
+warnings, and with `--bench` about a second of CPU microbenchmarks):
+
+```sh
+uv run edgeforge device discover --bench
+```
+
 Files under `tests/fixtures/contracts/v1/` and `v2/` are compatibility fixtures: every
 later release must still load them, so they are never edited, only added to. When a
 contract's `schema_version` goes up, copy its last generated schema file into
