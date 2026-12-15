@@ -539,3 +539,22 @@ def test_claim_by_unknown_device_is_refused(queue: JobQueue) -> None:
         queue.claim(owner="agent", kinds=["benchmark"], device_id=uuid.uuid4())
     # The refused claim took nothing.
     assert queue.claim(owner="worker", kinds=["benchmark"]) is not None
+
+
+def test_get_returns_a_snapshot_or_none(queue: JobQueue, clock: FakeClock) -> None:
+    assert queue.get(uuid.uuid4()) is None
+    job_id = queue.enqueue("benchmark", {"x": 1}, backend="onnxruntime", max_attempts=2)
+    snapshot = queue.get(job_id)
+    assert snapshot is not None
+    assert (snapshot.id, snapshot.kind, snapshot.status) == (job_id, "benchmark", JobStatus.QUEUED)
+    assert (snapshot.attempts, snapshot.max_attempts, snapshot.backend) == (0, 2, "onnxruntime")
+    assert snapshot.result is None
+    assert snapshot.created_at == T0
+    claimed = queue.claim(owner="a", kinds=["benchmark"], backends=["onnxruntime"])
+    assert claimed is not None
+    queue.complete(job_id, owner="a", attempt=1, result={"ok": True}, report_digest=D1)
+    done = queue.get(job_id)
+    assert done is not None
+    assert done.status is JobStatus.SUCCEEDED
+    assert done.result == {"ok": True}
+    assert done.finished_at == T0

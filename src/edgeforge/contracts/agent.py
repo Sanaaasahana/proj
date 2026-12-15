@@ -208,7 +208,13 @@ class ArtifactRef(ContractModel):
 
     digest: Sha256Digest
     size_bytes: PositiveInt
-    url: AnyHttpUrl
+    url: AnyHttpUrl | None = Field(
+        default=None,
+        description=(
+            "Where to download it. Null when the agent's control plane serves artifacts "
+            "by digest itself, as the local database mode does (ADR 0024)."
+        ),
+    )
 
 
 class JobLimits(ContractModel):

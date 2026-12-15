@@ -55,6 +55,17 @@ To run a benchmark manifest with ONNX Runtime on the CPU (install the extra with
 uv run edgeforge bench run manifest.yaml model.onnx --out result.json
 ```
 
+To run benchmarks as jobs through the device agent (local mode, ADR 0024): create the
+job database, queue a job, run the agent on the device, then read the report. `--db`
+takes a SQLite file path or a PostgreSQL URL shared by the lab machines.
+
+```sh
+uv run edgeforge db upgrade --db lab.db
+uv run edgeforge jobs submit --db lab.db --store store/ manifest.yaml model.onnx
+uv run edgeforge agent run --db lab.db --store store/ --once
+uv run edgeforge jobs show --db lab.db JOB_ID
+```
+
 Files under `tests/fixtures/contracts/v1/` and `v2/` are compatibility fixtures: every
 later release must still load them, so they are never edited, only added to. When a
 contract's `schema_version` goes up, copy its last generated schema file into

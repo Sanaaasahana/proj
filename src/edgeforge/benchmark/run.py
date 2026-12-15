@@ -99,6 +99,10 @@ class ModelMismatchError(ValueError):
     """The model file is not the artifact the manifest names."""
 
 
+class BenchmarkCancelledError(RuntimeError):
+    """``should_stop`` asked to stop; checked before each repeat."""
+
+
 class BenchmarkFailedError(RuntimeError):
     """A repeat did not finish; no result is produced from partial repeats."""
 
@@ -169,12 +173,15 @@ def run_benchmark(
     run: Runner = run_task,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     thermal_source: ThermalSource | None = None,
+    should_stop: Callable[[], bool] = lambda: False,
 ) -> BenchmarkResult:
     """Run every repeat of ``manifest`` on ``model_path`` and return the measured result.
 
     Raises :class:`UnsupportedManifestError` or :class:`ModelMismatchError` before
     running anything, and :class:`BenchmarkFailedError` if any repeat fails.
-    ``thermal_source`` defaults to this platform's sensors.
+    ``thermal_source`` defaults to this platform's sensors. ``should_stop`` is checked
+    before every repeat (an agent sets it when its job is cancelled or its lease is
+    lost); a running repeat is bounded by ``limits``.
     """
     installed = installed_onnxruntime()
     check_supported(manifest, installed)
@@ -197,6 +204,9 @@ def run_benchmark(
         source = thermal_source if thermal_source is not None else default_thermal_source()
     repeats: list[RepeatMeasurement] = []
     for index in range(protocol.repeats):
+        if should_stop():
+            msg = f"stopped before repeat {index + 1} of {protocol.repeats}"
+            raise BenchmarkCancelledError(msg)
         with ExitStack() as stack:
             load = None
             if protocol.background is not None:

@@ -21,16 +21,24 @@
           "type": "integer"
         },
         "url": {
-          "format": "uri",
-          "minLength": 1,
-          "title": "Url",
-          "type": "string"
+          "anyOf": [
+            {
+              "format": "uri",
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where to download it. Null when the agent's control plane serves artifacts by digest itself, as the local database mode does (ADR 0024).",
+          "title": "Url"
         }
       },
       "required": [
         "digest",
-        "size_bytes",
-        "url"
+        "size_bytes"
       ],
       "title": "ArtifactRef",
       "type": "object"
