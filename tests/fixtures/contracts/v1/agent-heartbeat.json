@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "device_id": "5f0c7a52-9d4e-4b8a-8f3e-2c1b6a9d7e10",
+  "sent_at": "2026-12-15T10:15:00Z",
+  "running": [
+    {
+      "job_id": "0b6f2d4e-3c1a-4e8b-9f7d-1a2b3c4d5e6f",
+      "attempt": 1
+    }
+  ]
+}

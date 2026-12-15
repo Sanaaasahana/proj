@@ -50,4 +50,18 @@ def test_check_constraints_exist(migrated: Engine) -> None:
         "ck_jobs_attempts_within_max",
         "ck_jobs_lease_complete",
         "ck_jobs_running_has_lease",
+        "ck_jobs_report_complete",
+        "ck_jobs_report_digest_format",
     } <= names
+
+
+def test_downgrade_one_step_and_back(migrated: Engine) -> None:
+    head = head_revision(migrated)
+    downgrade(migrated, "-1")
+    assert current_revision(migrated) != head
+    assert "report_digest" not in {c["name"] for c in inspect(migrated).get_columns("jobs")}
+    names = {c["name"] for c in inspect(migrated).get_check_constraints("jobs")}
+    assert "ck_jobs_running_has_lease" in names
+    assert "ck_jobs_report_complete" not in names
+    upgrade(migrated)
+    assert current_revision(migrated) == head

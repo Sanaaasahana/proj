@@ -14,7 +14,9 @@ from typing import Any, Final
 from pydantic import BaseModel
 
 from edgeforge.contracts.agent import (
+    AgentHeartbeat,
     AgentRegistration,
+    HeartbeatAck,
     JobAssignment,
     JobReport,
     LeaseRenewal,
@@ -40,6 +42,8 @@ CONTRACT_SCHEMAS: Final[dict[str, type[BaseModel]]] = {
     "agent-lease-renewal.v1.schema.json": LeaseRenewal,
     "agent-lease-renewed.v1.schema.json": LeaseRenewed,
     "agent-job-report.v1.schema.json": JobReport,
+    "agent-heartbeat.v1.schema.json": AgentHeartbeat,
+    "agent-heartbeat-ack.v1.schema.json": HeartbeatAck,
 }
 
 

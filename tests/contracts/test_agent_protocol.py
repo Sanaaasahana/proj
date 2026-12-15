@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -9,9 +10,11 @@ import pytest
 from pydantic import ValidationError
 
 from edgeforge.contracts import (
+    AgentHeartbeat,
     AgentRegistration,
     DeviceFingerprint,
     FailureCode,
+    HeartbeatAck,
     JobAssignment,
     JobFailed,
     JobReport,
@@ -25,7 +28,12 @@ from edgeforge.contracts import (
     load_document,
     load_file,
 )
-from edgeforge.contracts.agent import NEVER_RETRYABLE, FingerprintBody
+from edgeforge.contracts.agent import (
+    HEARTBEAT_INTERVAL_S,
+    MISSED_HEARTBEATS_OFFLINE,
+    NEVER_RETRYABLE,
+    FingerprintBody,
+)
 from edgeforge.contracts.io import Format
 
 V1 = Path(__file__).resolve().parent.parent / "fixtures" / "contracts" / "v1"
@@ -34,6 +42,8 @@ FIXTURES: list[tuple[str, type[Any]]] = [
     ("agent-job-assignment.json", JobAssignment),
     ("agent-job-report-succeeded.json", JobReport),
     ("agent-job-report-failed.json", JobReport),
+    ("agent-heartbeat.json", AgentHeartbeat),
+    ("agent-heartbeat-ack.json", HeartbeatAck),
 ]
 
 
@@ -331,3 +341,51 @@ def test_some_failures_are_never_retryable(failure: FailureCode) -> None:
 def test_invalid_failure_reports(path: str, value: object) -> None:
     with pytest.raises(ValidationError):
         JobReport.model_validate(_with(_load("agent-job-report-failed.json"), path, value))
+
+
+# -- heartbeats ------------------------------------------------------------------------
+
+
+def test_heartbeat_constants_give_offline_after_45_seconds() -> None:
+    assert HEARTBEAT_INTERVAL_S * MISSED_HEARTBEATS_OFFLINE == 45
+
+
+def test_idle_heartbeat_lists_no_jobs() -> None:
+    data = _with(_load("agent-heartbeat.json"), "running", [])
+    assert AgentHeartbeat.model_validate(data).running == ()
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        ("schema_version", 2),
+        ("device_id", "not-a-uuid"),
+        ("sent_at", "2026-12-15T10:15:00"),  # no time zone
+        ("running.0.attempt", 0),
+        ("running.0.job_id", None),
+        ("extra", 1),
+    ],
+)
+def test_invalid_heartbeats(path: str, value: object) -> None:
+    with pytest.raises(ValidationError):
+        AgentHeartbeat.model_validate(_with(_load("agent-heartbeat.json"), path, value))
+
+
+def test_heartbeat_rejects_repeated_job() -> None:
+    data = _load("agent-heartbeat.json")
+    data["running"] = [data["running"][0], {**data["running"][0], "attempt": 2}]
+    with pytest.raises(ValidationError, match="only once"):
+        AgentHeartbeat.model_validate(data)
+
+
+def test_heartbeat_rejects_too_many_jobs() -> None:
+    data = _load("agent-heartbeat.json")
+    data["running"] = [{"job_id": str(uuid.uuid4()), "attempt": 1} for _ in range(65)]
+    with pytest.raises(ValidationError):
+        AgentHeartbeat.model_validate(data)
+
+
+@pytest.mark.parametrize("interval", [0, -1, 301, float("nan"), float("inf")])
+def test_heartbeat_ack_interval_is_bounded(interval: float) -> None:
+    with pytest.raises(ValidationError):
+        HeartbeatAck.model_validate({"schema_version": 1, "heartbeat_interval_s": interval})

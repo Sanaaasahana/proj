@@ -24,7 +24,9 @@ from pydantic import BaseModel, ValidationError
 
 from edgeforge.contracts.agent import (
     AGENT_PROTOCOL_VERSION,
+    AgentHeartbeat,
     AgentRegistration,
+    HeartbeatAck,
     JobAssignment,
     JobReport,
     LeaseRenewal,
@@ -190,6 +192,8 @@ _CONTRACTS: Final[dict[type[BaseModel], _ContractSpec]] = {
             LeaseRenewal,
             LeaseRenewed,
             JobReport,
+            AgentHeartbeat,
+            HeartbeatAck,
         )
     },
 }
