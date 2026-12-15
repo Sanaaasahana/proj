@@ -1,3 +1,43 @@
 # EdgeForge
 
-Fit AI models to edge hardware limits and adapt them at runtime.
+EdgeForge fits AI models to the limits of edge hardware and adapts them at runtime.
+You describe a workload (task, device, streams, latency, memory and quality limits);
+EdgeForge measures, plans, compiles and packages a deployment that meets it, and the
+runtime keeps it within those limits under load.
+
+It runs in two modes on one core library:
+
+- **Server mode**: a self-hosted web tool (web UI, API, job queue, device agents).
+- **Local mode**: the same core as a command-line tool on one machine, with no server.
+
+> Status: Phase 0 (foundations). Nothing here is usable yet. The architecture and the
+> phase plan are recorded as [architecture decision records](docs/adr/).
+
+## Development
+
+Requirements: Python 3.11 or newer and [uv](https://docs.astral.sh/uv/). Linux and
+Windows are supported and tested in CI.
+
+```sh
+uv sync                 # create .venv with the package and dev tools
+uv run pytest           # tests
+uv run ruff check       # lint
+uv run ruff format      # format
+uv run mypy             # strict type check
+uv run edgeforge --version
+```
+
+`uv.lock` is committed; CI runs with `UV_LOCKED=1`, so after changing dependencies in
+`pyproject.toml` run `uv lock` and commit the result.
+
+## How changes land
+
+Every change is a pull request with its tests. CI must pass (lint, strict type check,
+and tests on Linux and Windows with Python 3.11 and 3.12) and the maintainer approves
+every merge. Each design decision is written down as an ADR in [`docs/adr/`](docs/adr/)
+and summarised in the pull request description.
+
+## Licence
+
+No licence has been chosen yet, so all rights are reserved. A licence will be chosen
+before the repository is made public or accepts outside contributions.
