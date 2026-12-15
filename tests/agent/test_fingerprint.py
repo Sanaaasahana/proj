@@ -42,7 +42,11 @@ from edgeforge.agent.fingerprint import (
 )
 from edgeforge.contracts.agent import Accelerator, DeviceFingerprint, FingerprintBody
 
-needs_symlinks = pytest.mark.skipif(sys.platform == "win32", reason="fake sysfs trees use symlinks")
+# Fake sysfs trees use symlinks and file names with ':' (0000:01:00.0, 1-1:1.0), which
+# Windows does not allow. sysfs scanning only ever runs on Linux.
+needs_symlinks = pytest.mark.skipif(
+    sys.platform == "win32", reason="fake sysfs trees need POSIX file names and symlinks"
+)
 linux_only = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux discovery")
 
 MACHINE_ID = uuid.UUID("0b0c3a52-1f43-4c55-8f0e-5d4e0f6f9b21")
@@ -327,6 +331,7 @@ def test_scan_of_missing_bus_is_empty(tmp_path: Path) -> None:
     assert scan_usb(tmp_path / "nope") == ()
 
 
+@needs_symlinks
 def test_scan_usb_skips_interfaces_and_root_hubs(tmp_path: Path) -> None:
     usb = tmp_path / "usb"
     _write(usb / "usb1" / "idVendor", "1d6b\n")
