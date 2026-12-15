@@ -1,6 +1,6 @@
 # 0010. Versioned data contracts as Pydantic models with JSON Schema
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Deciders: Sahana
 

@@ -1,6 +1,6 @@
 # 0014. Self-hosting with Docker Compose and Caddy
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Deciders: Sahana
 

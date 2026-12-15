@@ -1,6 +1,6 @@
 # 0002. One core library, run as a hosted server or a local CLI
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Deciders: Sahana
 

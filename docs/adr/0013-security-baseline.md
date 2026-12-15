@@ -1,6 +1,6 @@
 # 0013. Security baseline for a server that runs untrusted models
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Deciders: Sahana
 

@@ -1,6 +1,6 @@
 # 0007. Device agents that connect out over HTTPS
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Deciders: Sahana
 
