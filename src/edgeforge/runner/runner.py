@@ -169,7 +169,8 @@ def _tail(path: Path) -> str:
             data = handle.read()
     except OSError:
         return ""
-    text = data.decode("utf-8", errors="replace")
+    # Normalise Windows line endings so tails read the same on every platform.
+    text = data.decode("utf-8", errors="replace").replace("\r\n", "\n")
     return text if size <= OUTPUT_TAIL_BYTES else "[...truncated...]\n" + text
 
 

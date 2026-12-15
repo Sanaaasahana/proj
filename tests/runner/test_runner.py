@@ -263,3 +263,11 @@ def test_outcome_serialises_to_json() -> None:
     again = RunOutcome.model_validate_json(outcome.model_dump_json())
     assert again == outcome
     assert "stdout_tail" not in outcome.summary()
+
+
+def test_output_tail_normalises_windows_line_endings(tmp_path: Path) -> None:
+    from edgeforge.runner.runner import _tail  # noqa: PLC0415
+
+    log = tmp_path / "out.log"
+    log.write_bytes(b"one\r\ntwo\r\n")
+    assert _tail(log) == "one\ntwo\n"
