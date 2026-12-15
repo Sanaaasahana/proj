@@ -14,16 +14,22 @@ classifiers = [
     "Private :: Do Not Upload",
 ]
 dependencies = [
+    "alembic>=1.16",
     "psutil>=7.0",
     "pydantic>=2.11",
     "pyyaml>=6.0.2",
+    "sqlalchemy>=2.1",
 ]
+
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2"]
 
 [project.scripts]
 edgeforge = "edgeforge.cli:main"
 
 [dependency-groups]
 dev = [
+    "psycopg[binary]>=3.2",
     "jsonschema>=4.23",
     "mypy>=2.4",
     "pytest>=9.0",
@@ -83,7 +89,7 @@ xfail_strict = true
 filterwarnings = ["error"]
 
 [tool.coverage.run]
-source = ["edgeforge"]
+source = ["src/edgeforge"]
 branch = true
 
 [tool.coverage.report]

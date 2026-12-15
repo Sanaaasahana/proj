@@ -42,6 +42,16 @@ uv run edgeforge schemas export --check  # exit 1 if schemas/ is stale (a test d
 Files under `tests/fixtures/contracts/v1/` are compatibility fixtures: every later
 release must still load them, so they are never edited, only added to.
 
+### Database tests
+
+Database tests always run on SQLite. To also run them on PostgreSQL (CI does), point
+them at a server whose user may create databases; each test creates and drops its own:
+
+```sh
+EDGEFORGE_TEST_POSTGRES_URL=postgresql+psycopg://postgres:postgres@localhost:5432/postgres \
+  uv run pytest tests/db
+```
+
 `uv.lock` is committed; CI runs with `UV_LOCKED=1`, so after changing dependencies in
 `pyproject.toml` run `uv lock` and commit the result.
 
