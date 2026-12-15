@@ -7,7 +7,9 @@ to in writing.
 
 | File | What it is | Rule |
 | --- | --- | --- |
-| [`hypotheses.md`](hypotheses.md) | Each experiment's question, metric and success threshold | Registered (status `Registered`) in a commit **before** the experiment runs; git history proves the order. Never edited after registration: a change is a new entry. |
+| [`hypotheses/`](hypotheses/) | One registered hypothesis per file: question, metrics, success thresholds, analysis, plus the rules shared by all | Registered in a commit **before** the experiment runs; git history proves the order. Never edited: a test pins every file's hash; a change is a new file. |
+| [`hypothesis-status.md`](hypothesis-status.md) | Status, protocol and results of each hypothesis | Updated as work proceeds; the only place status changes go. |
+| [`protocols/`](protocols/) | One frozen protocol per experiment: data, workloads, sample sizes, seeds, metrics, stopping criteria, analysis | Committed before the experiment runs; never edited, same hash pin. |
 | `split-registry.yaml` | Frozen dataset splits and the held-out devices and model families | Committed before any predictor is trained. Added with the first frozen COCO subsets. Loading it fails if any sample appears in two splits. |
 | `notes/<topic>.md` | One literature note per component | Names the closest prior work and what EdgeForge claims differently. Drafted in Phases 1 to 3, updated before each experiment. |
 
@@ -23,6 +25,8 @@ sets (`edgeforge.contracts.research`, ADR 0018):
 - Each split stores its sorted sample hashes and a digest over them. Changing a sample
   breaks the digest; `verify_files` checks the files on disk against a frozen split.
 - `final_test` is used only for reported results.
+- Video is split by sequence or scene, never by frame: the unit given to
+  `assign_splits` is a whole sequence, so frames of one sequence never straddle splits.
 
 A registry document is capped at 1 MiB like every contract, which is about 12,000
 samples. Larger datasets will store each split's sample list as an artifact and keep
