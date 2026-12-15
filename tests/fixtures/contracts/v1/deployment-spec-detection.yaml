@@ -1,0 +1,18 @@
+# Deployment spec, schema version 1. Compatibility fixture: every later EdgeForge
+# release must still load this file (ADR 0010). Do not edit; add a new one.
+schema_version: 1
+task: object_detection
+device: auto
+workload:
+  streams: 4
+  min_fps_per_stream: 10
+  input: {width: 1280, height: 720}
+constraints:
+  memory_budget_mb: 1500
+  latency_p95_ms: 120
+  quality: {metric: coco_map50, min: 0.45}
+objective: maximize_quality
+priority: {stream_0: critical, default: normal}
+offline: required
+permitted_adaptations: [switch_variant, reduce_detection_rate, shed_normal_streams]
+pipeline: pipelines/detect_track.yaml
