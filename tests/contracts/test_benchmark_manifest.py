@@ -7,7 +7,8 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from edgeforge.contracts import BenchmarkManifest, Metric, dump_document, load_document
+from edgeforge.contracts import BenchmarkManifest, dump_document, load_document
+from edgeforge.contracts.benchmark import V1_METRICS
 from edgeforge.contracts.io import Format
 
 
@@ -42,17 +43,24 @@ def test_round_trip_gives_identical_object_and_text(
     assert dump_document(again, fmt) == text
 
 
-def test_conditions_hash_is_pinned(manifest: BenchmarkManifest, v1_manifest_hash: str) -> None:
-    assert manifest.conditions_hash() == v1_manifest_hash
+def test_conditions_hash_is_pinned(
+    manifest: BenchmarkManifest, manifest_hash: str, v1_manifest_hash: str
+) -> None:
+    assert manifest.conditions_hash() == manifest_hash
+    # The upgraded manifest still recognises results that name its version 1 hash.
+    assert manifest.v1_conditions_hash() == v1_manifest_hash
+    assert manifest.answered_by(v1_manifest_hash)
+    assert manifest.answered_by(manifest_hash)
+    assert not manifest.answered_by("sha256:" + "0" * 64)
 
 
 def test_conditions_hash_ignores_provenance(
-    manifest_data: dict[str, Any], v1_manifest_hash: str
+    manifest_data: dict[str, Any], manifest_hash: str
 ) -> None:
     other = _with(manifest_data, "provenance.started_at", "2027-01-01T00:00:00Z")
     other = _with(other, "provenance.git_commit", None)
     other = _with(other, "provenance.edgeforge_version", "9.9.9")
-    assert BenchmarkManifest.model_validate(other).conditions_hash() == v1_manifest_hash
+    assert BenchmarkManifest.model_validate(other).conditions_hash() == manifest_hash
 
 
 @pytest.mark.parametrize(
@@ -70,22 +78,22 @@ def test_conditions_hash_ignores_provenance(
     ],
 )
 def test_conditions_hash_changes_with_conditions(
-    manifest_data: dict[str, Any], path: str, value: object, v1_manifest_hash: str
+    manifest_data: dict[str, Any], path: str, value: object, manifest_hash: str
 ) -> None:
     changed = BenchmarkManifest.model_validate(_with(manifest_data, path, value))
-    assert changed.conditions_hash() != v1_manifest_hash
+    assert changed.conditions_hash() != manifest_hash
 
 
 def test_metric_order_does_not_change_hash(
-    manifest_data: dict[str, Any], v1_manifest_hash: str
+    manifest_data: dict[str, Any], manifest_hash: str
 ) -> None:
     reordered = _with(manifest_data, "measured", list(reversed(manifest_data["measured"])))
-    assert BenchmarkManifest.model_validate(reordered).conditions_hash() == v1_manifest_hash
+    assert BenchmarkManifest.model_validate(reordered).conditions_hash() == manifest_hash
 
 
 def test_measured_metrics_are_stored_sorted(manifest: BenchmarkManifest) -> None:
     assert list(manifest.measured) == sorted(manifest.measured)
-    assert set(manifest.measured) == set(Metric)
+    assert set(manifest.measured) == V1_METRICS
 
 
 def test_timestamps_are_normalised_to_utc(manifest: BenchmarkManifest) -> None:
@@ -102,7 +110,7 @@ def test_manifest_is_immutable(manifest: BenchmarkManifest) -> None:
 @pytest.mark.parametrize(
     ("path", "value", "reason"),
     [
-        ("schema_version", 2, "unknown schema version"),
+        ("schema_version", 3, "unknown schema version"),
         ("device.fingerprint_id", "sha256:" + "A" * 64, "upper-case digest"),
         ("device.fingerprint_id", "md5:" + "0" * 32, "wrong digest algorithm"),
         ("device.fingerprint_id", "sha256:" + "0" * 63, "short digest"),
@@ -131,7 +139,7 @@ def test_manifest_is_immutable(manifest: BenchmarkManifest) -> None:
         ("protocol.input", {"kind": "camera"}, "unknown input kind"),
         ("measured", [], "no metrics"),
         ("measured", ["latency_ms_p50", "latency_ms_p50"], "duplicate metric"),
-        ("measured", ["latency_ms_p99"], "unknown metric"),
+        ("measured", ["latency_ms_p999"], "unknown metric"),
         ("provenance.git_commit", "abc123", "short commit hash"),
         ("provenance.started_at", "2026-12-15T07:40:00", "naive timestamp"),
         ("provenance.started_at", "yesterday", "not a timestamp"),

@@ -10,6 +10,7 @@ from jsonschema import Draft202012Validator
 from edgeforge.cli import main
 from edgeforge.contracts.schema import (
     CONTRACT_SCHEMAS,
+    expected_schema_files,
     render_schema,
     stale_schema_files,
     write_schema_files,
@@ -81,9 +82,9 @@ def test_write_reports_changes_and_removes_orphans(tmp_path: Path) -> None:
     unrelated = tmp_path / "notes.txt"
     unrelated.write_text("keep me", encoding="utf-8")
 
-    assert stale_schema_files(tmp_path) == [*CONTRACT_SCHEMAS, orphan.name]
+    assert stale_schema_files(tmp_path) == [*expected_schema_files(), orphan.name]
     changed = write_schema_files(tmp_path)
-    assert sorted(changed) == sorted([*CONTRACT_SCHEMAS, orphan.name])
+    assert sorted(changed) == sorted([*expected_schema_files(), orphan.name])
     assert not orphan.exists()
     assert unrelated.exists()
     assert stale_schema_files(tmp_path) == []
@@ -92,7 +93,7 @@ def test_write_reports_changes_and_removes_orphans(tmp_path: Path) -> None:
 
 def test_written_files_use_lf_line_endings(tmp_path: Path) -> None:
     write_schema_files(tmp_path)
-    for filename in CONTRACT_SCHEMAS:
+    for filename in expected_schema_files():
         assert b"\r\n" not in (tmp_path / filename).read_bytes()
 
 

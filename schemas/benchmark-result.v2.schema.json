@@ -1,0 +1,229 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:edgeforge:schema:benchmark-result.v2.schema.json",
+  "$defs": {
+    "Estimator": {
+      "additionalProperties": false,
+      "description": "The predictor or simulator that produced a non-measured result.",
+      "properties": {
+        "name": {
+          "description": "Lower-case identifier: letters, digits, '_', '.', '-'; at most 64.",
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "title": "Estimator",
+      "type": "object"
+    },
+    "Metric": {
+      "description": "A quantity a benchmark can report. Units are part of the name.",
+      "enum": [
+        "latency_ms_p50",
+        "latency_ms_p95",
+        "throughput_fps",
+        "peak_rss_mb",
+        "load_time_ms",
+        "latency_ms_p99",
+        "e2e_latency_ms_p50",
+        "e2e_latency_ms_p95",
+        "e2e_latency_ms_p99",
+        "decode_ms_p50",
+        "decode_ms_p95",
+        "decode_ms_p99",
+        "preprocess_ms_p50",
+        "preprocess_ms_p95",
+        "preprocess_ms_p99",
+        "postprocess_ms_p50",
+        "postprocess_ms_p95",
+        "postprocess_ms_p99",
+        "peak_accelerator_memory_mb",
+        "temperature_c_max",
+        "throttled_time_fraction"
+      ],
+      "title": "Metric",
+      "type": "string"
+    },
+    "MetricValue": {
+      "additionalProperties": false,
+      "description": "One reported metric value with its evidence of spread or uncertainty.",
+      "properties": {
+        "value": {
+          "description": "Measured: median of repeat_values. Predicted or simulated: point estimate.",
+          "minimum": 0,
+          "title": "Value",
+          "type": "number"
+        },
+        "repeat_values": {
+          "anyOf": [
+            {
+              "items": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Measured only: one value per repeat, in run order.",
+          "title": "Repeat Values"
+        },
+        "interval": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "minimum": 0,
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Predicted or simulated only: [low, high] uncertainty interval.",
+          "title": "Interval"
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "title": "MetricValue",
+      "type": "object"
+    },
+    "NotMeasured": {
+      "additionalProperties": false,
+      "description": "A requested metric with no value, and why. Never stored as zero.",
+      "properties": {
+        "not_measured": {
+          "description": "unavailable: the device or driver does not expose it (e.g. accelerator memory on a CPU-only device); unsupported: the backend cannot measure it; failed: measuring it went wrong.",
+          "enum": [
+            "unavailable",
+            "unsupported",
+            "failed"
+          ],
+          "title": "Not Measured",
+          "type": "string"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        }
+      },
+      "required": [
+        "not_measured"
+      ],
+      "title": "NotMeasured",
+      "type": "object"
+    },
+    "ResultKind": {
+      "description": "Where a number came from. The three kinds are never mixed (ADR 0012).",
+      "enum": [
+        "measured",
+        "predicted",
+        "simulated"
+      ],
+      "title": "ResultKind",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "What one benchmark manifest produced.",
+  "properties": {
+    "schema_version": {
+      "const": 2,
+      "description": "Version of this result format.",
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "manifest_hash": {
+      "description": "BenchmarkManifest.conditions_hash() of the manifest this result answers; results upgraded from version 1 keep the version 1 hash.",
+      "examples": [
+        "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Manifest Hash",
+      "type": "string"
+    },
+    "kind": {
+      "$ref": "#/$defs/ResultKind"
+    },
+    "metrics": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/MetricValue"
+          },
+          {
+            "$ref": "#/$defs/NotMeasured"
+          }
+        ]
+      },
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/$defs/Metric"
+      },
+      "title": "Metrics",
+      "type": "object"
+    },
+    "estimator": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Estimator"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Required for predicted and simulated results; null otherwise."
+    },
+    "created_at": {
+      "description": "ISO 8601 timestamp with a time zone; stored in UTC.",
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "manifest_hash",
+    "kind",
+    "metrics",
+    "created_at"
+  ],
+  "title": "BenchmarkResult",
+  "type": "object"
+}
