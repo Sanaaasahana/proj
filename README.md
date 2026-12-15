@@ -48,6 +48,13 @@ warnings, and with `--bench` about a second of CPU microbenchmarks):
 uv run edgeforge device discover --bench
 ```
 
+To run a benchmark manifest with ONNX Runtime on the CPU (install the extra with
+`pip install 'edgeforge[onnxruntime]'`; the dev environment already has it):
+
+```sh
+uv run edgeforge bench run manifest.yaml model.onnx --out result.json
+```
+
 Files under `tests/fixtures/contracts/v1/` and `v2/` are compatibility fixtures: every
 later release must still load them, so they are never edited, only added to. When a
 contract's `schema_version` goes up, copy its last generated schema file into

@@ -67,7 +67,67 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Also run about a second of CPU microbenchmarks (matmul, memory copy).",
     )
+
+    bench = commands.add_parser("bench", help="Run benchmark manifests on this machine.")
+    bench_commands = bench.add_subparsers(dest="bench_command", metavar="ACTION")
+    bench_run = bench_commands.add_parser(
+        "run",
+        help="Run a benchmark manifest with ONNX Runtime on the CPU; print the result.",
+        description=(
+            "Run every repeat of MANIFEST on MODEL, each in a fresh process under the "
+            "time and memory limits, and print the measured result as JSON."
+        ),
+    )
+    bench_run.add_argument("manifest", type=Path, help="Benchmark manifest (YAML or JSON).")
+    bench_run.add_argument("model", type=Path, help="The ONNX file the manifest names.")
+    bench_run.add_argument(
+        "--timeout",
+        type=float,
+        default=600.0,
+        help="Wall-clock limit per repeat, in seconds (default: %(default)s).",
+    )
+    bench_run.add_argument(
+        "--memory-mb",
+        type=int,
+        default=4096,
+        help="Memory limit per repeat, in MiB (default: %(default)s).",
+    )
+    bench_run.add_argument("--out", type=Path, default=None, help="Also write the result here.")
     return parser
+
+
+def _bench_run(
+    manifest_path: Path, model: Path, *, timeout: float, memory_mb: int, out: Path | None
+) -> int:
+    from edgeforge.benchmark.run import (  # noqa: PLC0415
+        BenchmarkFailedError,
+        ModelMismatchError,
+        UnsupportedManifestError,
+        run_benchmark,
+    )
+    from edgeforge.contracts.benchmark import BenchmarkManifest  # noqa: PLC0415
+    from edgeforge.contracts.io import ContractError, dump_document, load_file  # noqa: PLC0415
+    from edgeforge.runner import Limits  # noqa: PLC0415
+
+    try:
+        limits = Limits(timeout_s=timeout, memory_bytes=memory_mb * 1024 * 1024)
+        manifest = load_file(BenchmarkManifest, manifest_path)
+        result = run_benchmark(manifest, model, limits)
+    except (
+        ContractError,
+        UnsupportedManifestError,
+        ModelMismatchError,
+        BenchmarkFailedError,
+        OSError,
+        ValueError,
+    ) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    text = dump_document(result, "json")
+    if out is not None:
+        out.write_text(text, encoding="utf-8")
+    print(text, end="")
+    return 0
 
 
 def _device_discover(home: Path | None, *, bench: bool) -> int:
@@ -122,6 +182,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _schemas_export(args.dir, check=args.check)
     if args.command == "device" and args.device_command == "discover":
         return _device_discover(args.home, bench=args.bench)
+    if args.command == "bench" and args.bench_command == "run":
+        return _bench_run(
+            args.manifest,
+            args.model,
+            timeout=args.timeout,
+            memory_mb=args.memory_mb,
+            out=args.out,
+        )
     # A command group without an action, or no command at all: show help, fail.
     parser.print_help(sys.stderr)
     return 2
