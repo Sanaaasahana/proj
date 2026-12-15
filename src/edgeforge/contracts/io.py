@@ -28,6 +28,7 @@ from edgeforge.contracts.benchmark import (
     BenchmarkManifest,
     BenchmarkResult,
 )
+from edgeforge.contracts.deployment import DEPLOYMENT_SCHEMA_VERSION, DeploymentSpec
 
 MAX_DOCUMENT_BYTES: Final = 1024 * 1024
 """Contract documents are small; anything bigger than 1 MiB is not one."""
@@ -168,6 +169,7 @@ class _ContractSpec:
 _CONTRACTS: Final[dict[type[BaseModel], _ContractSpec]] = {
     BenchmarkManifest: _ContractSpec(BenchmarkManifest, MANIFEST_SCHEMA_VERSION, {}),
     BenchmarkResult: _ContractSpec(BenchmarkResult, RESULT_SCHEMA_VERSION, {}),
+    DeploymentSpec: _ContractSpec(DeploymentSpec, DEPLOYMENT_SCHEMA_VERSION, {}),
 }
 
 

@@ -1,0 +1,285 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:edgeforge:schema:deployment-spec.v1.schema.json",
+  "$defs": {
+    "Adaptation": {
+      "description": "Changes the adaptive runtime may make under load.",
+      "enum": [
+        "switch_variant",
+        "reduce_detection_rate",
+        "shed_normal_streams"
+      ],
+      "title": "Adaptation",
+      "type": "string"
+    },
+    "Constraints": {
+      "additionalProperties": false,
+      "description": "Hard limits. Each is optional; any that is set must be met exactly.",
+      "properties": {
+        "memory_budget_mb": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Peak resident memory of the whole deployment, in MB.",
+          "title": "Memory Budget Mb"
+        },
+        "latency_p95_ms": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "95th-percentile end-to-end latency per frame, in ms.",
+          "title": "Latency P95 Ms"
+        },
+        "power_budget_w": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Average power draw, in watts, where the device reports it.",
+          "title": "Power Budget W"
+        },
+        "quality": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QualityConstraint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "Constraints",
+      "type": "object"
+    },
+    "InputSize": {
+      "additionalProperties": false,
+      "description": "Frame size of each input stream, in pixels.",
+      "properties": {
+        "width": {
+          "minimum": 1,
+          "title": "Width",
+          "type": "integer"
+        },
+        "height": {
+          "minimum": 1,
+          "title": "Height",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height"
+      ],
+      "title": "InputSize",
+      "type": "object"
+    },
+    "Objective": {
+      "description": "What to optimise once every hard constraint is met.",
+      "enum": [
+        "maximize_quality",
+        "minimize_latency",
+        "minimize_memory"
+      ],
+      "title": "Objective",
+      "type": "string"
+    },
+    "OfflinePolicy": {
+      "description": "Whether the deployment may depend on a network connection at run time.",
+      "enum": [
+        "required",
+        "preferred",
+        "not_required"
+      ],
+      "title": "OfflinePolicy",
+      "type": "string"
+    },
+    "QualityConstraint": {
+      "additionalProperties": false,
+      "description": "A minimum accuracy, measured on the evaluation set of the task.",
+      "properties": {
+        "metric": {
+          "$ref": "#/$defs/QualityMetric"
+        },
+        "min": {
+          "description": "Minimum value as a fraction, e.g. 0.45 for 45 % mAP@50.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Min",
+          "type": "number"
+        }
+      },
+      "required": [
+        "metric",
+        "min"
+      ],
+      "title": "QualityConstraint",
+      "type": "object"
+    },
+    "QualityMetric": {
+      "description": "Accuracy metrics, each valid for one task. Values are fractions in [0, 1].",
+      "enum": [
+        "top1_accuracy",
+        "top5_accuracy",
+        "coco_map50",
+        "coco_map50_95"
+      ],
+      "title": "QualityMetric",
+      "type": "string"
+    },
+    "StreamPriority": {
+      "description": "Critical streams are never shed; normal streams may be, if permitted.",
+      "enum": [
+        "critical",
+        "normal"
+      ],
+      "title": "StreamPriority",
+      "type": "string"
+    },
+    "Task": {
+      "description": "Vision tasks supported in v1.",
+      "enum": [
+        "image_classification",
+        "object_detection"
+      ],
+      "title": "Task",
+      "type": "string"
+    },
+    "Workload": {
+      "additionalProperties": false,
+      "description": "How much work the deployment must sustain.",
+      "properties": {
+        "streams": {
+          "description": "Number of concurrent input streams.",
+          "maximum": 1024,
+          "minimum": 1,
+          "title": "Streams",
+          "type": "integer"
+        },
+        "min_fps_per_stream": {
+          "description": "Frames per second each stream must sustain.",
+          "exclusiveMinimum": 0,
+          "maximum": 1000,
+          "title": "Min Fps Per Stream",
+          "type": "number"
+        },
+        "input": {
+          "$ref": "#/$defs/InputSize"
+        }
+      },
+      "required": [
+        "streams",
+        "min_fps_per_stream",
+        "input"
+      ],
+      "title": "Workload",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "What a user needs from a deployment.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "description": "Version of this deployment spec format.",
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "task": {
+      "$ref": "#/$defs/Task"
+    },
+    "device": {
+      "anyOf": [
+        {
+          "const": "auto",
+          "type": "string"
+        },
+        {
+          "description": "Lower-case hex SHA-256 digest with a 'sha256:' prefix.",
+          "examples": [
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        }
+      ],
+      "description": "'auto' to let the planner choose, or a registered device fingerprint.",
+      "title": "Device"
+    },
+    "workload": {
+      "$ref": "#/$defs/Workload"
+    },
+    "constraints": {
+      "$ref": "#/$defs/Constraints"
+    },
+    "objective": {
+      "$ref": "#/$defs/Objective",
+      "default": "maximize_quality"
+    },
+    "priority": {
+      "additionalProperties": {
+        "$ref": "#/$defs/StreamPriority"
+      },
+      "description": "Per-stream priority keyed 'stream_<index>' (from 0), plus an optional 'default' for every stream not listed. Streams default to normal.",
+      "title": "Priority",
+      "type": "object"
+    },
+    "offline": {
+      "$ref": "#/$defs/OfflinePolicy",
+      "default": "required"
+    },
+    "permitted_adaptations": {
+      "default": [],
+      "description": "Runtime adaptations allowed; empty means a static deployment.",
+      "items": {
+        "$ref": "#/$defs/Adaptation"
+      },
+      "title": "Permitted Adaptations",
+      "type": "array"
+    },
+    "pipeline": {
+      "anyOf": [
+        {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Relative path of a pipeline YAML file, using '/' separators.",
+      "title": "Pipeline"
+    }
+  },
+  "required": [
+    "schema_version",
+    "task",
+    "device",
+    "workload"
+  ],
+  "title": "DeploymentSpec",
+  "type": "object"
+}
