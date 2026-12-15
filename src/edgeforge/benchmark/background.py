@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import subprocess
 import sys
+import threading
 import time
 from typing import Final
 
@@ -20,9 +21,16 @@ import psutil
 
 PERIOD_S: Final = 0.1
 STOP_TIMEOUT_S: Final = 5.0
+READY_TIMEOUT_S: Final = 60.0
+"""How long every load process may take to start (Python start-up on a busy Windows
+machine can take seconds)."""
+_READY: Final = b"ready"
 _BUSY_LOOP: Final = """
 import sys, time
 duty = float(sys.argv[1]); period = float(sys.argv[2])
+sys.stdout.write("ready\\n")
+sys.stdout.flush()
+sys.stdout.close()
 while True:
     start = time.perf_counter()
     while time.perf_counter() - start < duty * period:
@@ -58,11 +66,11 @@ class CpuLoad:
                     subprocess.Popen(  # noqa: S603 - fixed argv, no shell
                         [sys.executable, "-c", _BUSY_LOOP, str(self.duty_cycle), str(PERIOD_S)],
                         stdin=subprocess.DEVNULL,
-                        stdout=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE,
                         stderr=subprocess.DEVNULL,
                     )
                 )
-            time.sleep(PERIOD_S)  # Let every process reach its loop.
+            self._wait_until_ready()
             self.check()
         except BaseException:
             self.stop()
@@ -71,6 +79,42 @@ class CpuLoad:
 
     def __exit__(self, *exc: object) -> None:
         self.stop()
+
+    def _wait_until_ready(self) -> None:
+        """Block until every process has started its loop, so the load is on in full
+        before the measurement begins."""
+        answers: dict[int, bytes] = {}
+
+        def read(index: int, popen: subprocess.Popen[bytes]) -> None:
+            if popen.stdout is not None:
+                answers[index] = popen.stdout.readline()
+
+        readers = [
+            threading.Thread(target=read, args=(i, p), daemon=True)
+            for i, p in enumerate(self._processes)
+        ]
+        for reader in readers:
+            reader.start()
+        deadline = time.monotonic() + READY_TIMEOUT_S
+        for reader in readers:
+            reader.join(max(0.0, deadline - time.monotonic()))
+        # Windows text-mode stdout ends the line with \r\n.
+        ready = sum(1 for answer in dict(answers).values() if answer.strip() == _READY)
+        if ready != self.threads:
+            # Stop first: a pipe cannot be closed while a reader still blocks on it, and
+            # killing the process ends the read.
+            self.stop()
+            for reader in readers:
+                reader.join(STOP_TIMEOUT_S)
+        for popen in self._processes:
+            if popen.stdout is not None:
+                popen.stdout.close()
+        if ready != self.threads:
+            msg = (
+                f"only {ready} of {self.threads} background load processes started "
+                f"within {READY_TIMEOUT_S:g} s"
+            )
+            raise BackgroundLoadError(msg)
 
     def check(self) -> None:
         """Raise :class:`BackgroundLoadError` if any load process has exited."""

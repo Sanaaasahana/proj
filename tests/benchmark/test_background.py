@@ -26,8 +26,10 @@ def test_load_processes_burn_cpu_and_stop() -> None:
     with CpuLoad(threads=2, duty_cycle=1.0) as load:
         tree = load.processes()
         assert len(load.pids) == 2
-        usage = _tree_cpu_percent(tree, 0.5)
-        assert usage > 100, usage  # two busy loops: well over one core
+        # Both loops are running when the block starts, so over a full second two busy
+        # processes use well over one core, even on a shared CI machine.
+        usage = _tree_cpu_percent(tree, 1.0)
+        assert usage > 100, usage
     assert all(_gone(process) for process in tree)
 
 
@@ -51,3 +53,18 @@ def test_a_dead_load_process_is_detected() -> None:
 def test_invalid_load_is_rejected(threads: int, duty: float) -> None:
     with pytest.raises(ValueError, match=r"threads|duty_cycle"):
         CpuLoad(threads=threads, duty_cycle=duty)
+
+
+def test_load_that_never_starts_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("edgeforge.benchmark.background._BUSY_LOOP", "raise SystemExit(3)")
+    with pytest.raises(BackgroundLoadError, match="only 0 of 2"), CpuLoad(2, 0.5):
+        pytest.fail("the block must not run")
+
+
+def test_slow_start_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("edgeforge.benchmark.background._BUSY_LOOP", "import time; time.sleep(60)")
+    monkeypatch.setattr("edgeforge.benchmark.background.READY_TIMEOUT_S", 0.5)
+    started = time.monotonic()
+    with pytest.raises(BackgroundLoadError, match=r"within 0\.5 s"), CpuLoad(1, 0.5):
+        pytest.fail("the block must not run")
+    assert time.monotonic() - started < 30  # the stuck process was stopped, not waited for
