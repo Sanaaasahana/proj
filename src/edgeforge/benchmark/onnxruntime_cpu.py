@@ -133,4 +133,8 @@ def measure_repeat(payload: dict[str, Any]) -> dict[str, Any]:
         "load_ns": load_ns,
         "latencies_ns": latencies_ns,
         "loop_ns": loop_ns,
+        # perf_counter_ns is system-wide monotonic on Linux and Windows, so the parent's
+        # thermal sampler can place its readings inside this window.
+        "loop_start_ns": loop_start,
+        "loop_end_ns": loop_start + loop_ns,
     }
