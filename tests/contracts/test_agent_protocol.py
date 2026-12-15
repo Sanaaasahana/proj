@@ -247,6 +247,14 @@ def test_invalid_assignments(path: str, value: object) -> None:
         JobAssignment.model_validate(_with(_load("agent-job-assignment.json"), path, value))
 
 
+def test_artifact_url_may_be_left_out_for_local_mode() -> None:
+    data = _load("agent-job-assignment.json")
+    data["artifacts"][0].pop("url")
+    assert JobAssignment.model_validate(data).artifacts[0].url is None
+    data["artifacts"][0]["url"] = None
+    assert JobAssignment.model_validate(data).artifacts[0].url is None
+
+
 def test_duplicate_artifacts_are_rejected() -> None:
     data = _load("agent-job-assignment.json")
     data["artifacts"].append(data["artifacts"][0])

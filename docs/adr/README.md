@@ -41,3 +41,4 @@ was decided, why, and what would make us revisit it.
 | [0021](0021-device-fingerprint-discovery.md) | Device fingerprint and basic hardware discovery | Accepted |
 | [0022](0022-onnxruntime-cpu-benchmark-runner.md) | ONNX Runtime CPU benchmark runner | Accepted |
 | [0023](0023-thermal-sampling-and-background-load.md) | Thermal sampling, throttling detection and background CPU load | Accepted |
+| [0024](0024-agent-v0-local-control-plane.md) | Agent v0 with a local database control plane | Accepted |

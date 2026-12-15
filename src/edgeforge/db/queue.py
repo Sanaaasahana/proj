@@ -90,6 +90,23 @@ class Submission:
 
 
 @dataclass(frozen=True)
+class JobSnapshot:
+    """A job's state as stored, for display."""
+
+    id: uuid.UUID
+    kind: str
+    status: JobStatus
+    attempts: int
+    max_attempts: int
+    device_id: uuid.UUID | None
+    backend: str | None
+    result: dict[str, Any] | None
+    error: dict[str, Any] | None
+    created_at: datetime
+    finished_at: datetime | None
+
+
+@dataclass(frozen=True)
 class Renewal:
     """Result of :meth:`JobQueue.renew`."""
 
@@ -184,6 +201,26 @@ class JobQueue:
                 .values(status=JobStatus.CANCELLED.value, updated_at=now, finished_at=now)
             )
         return result.rowcount == 1
+
+    def get(self, job_id: uuid.UUID) -> JobSnapshot | None:
+        """The stored state of one job, or None if there is no such job."""
+        with self._engine.connect() as conn:
+            row = conn.execute(select(Job).where(Job.id == job_id)).mappings().one_or_none()
+        if row is None:
+            return None
+        return JobSnapshot(
+            id=row["id"],
+            kind=row["kind"],
+            status=JobStatus(row["status"]),
+            attempts=row["attempts"],
+            max_attempts=row["max_attempts"],
+            device_id=row["device_id"],
+            backend=row["backend"],
+            result=row["result"],
+            error=row["error"],
+            created_at=row["created_at"],
+            finished_at=row["finished_at"],
+        )
 
     # -- consuming ------------------------------------------------------------------
 

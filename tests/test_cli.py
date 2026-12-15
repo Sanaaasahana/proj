@@ -112,3 +112,46 @@ def test_bench_run_reports_a_missing_manifest(
 ) -> None:
     assert main(["bench", "run", str(tmp_path / "none.yaml"), str(tmp_path / "m.onnx")]) == 1
     assert capsys.readouterr().err.startswith("error: ")
+
+
+def test_local_mode_end_to_end(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    db = str(tmp_path / "jobs.db")
+    store = str(tmp_path / "store")
+    model = relu_model(tmp_path / "m.onnx")
+    manifest = tmp_path / "manifest.yaml"
+    manifest.write_text(dump_document(manifest_for(model), "yaml"), encoding="utf-8")
+
+    assert main(["db", "upgrade", "--db", db]) == 0
+    capsys.readouterr()
+    args = ["jobs", "submit", "--db", db, "--store", store, str(manifest), str(model)]
+    assert main(args) == 0
+    job_id = capsys.readouterr().out.strip()
+    home = str(tmp_path / "agent")
+    assert main(["agent", "run", "--db", db, "--store", store, "--home", home, "--once"]) == 0
+    capsys.readouterr()
+    assert main(["jobs", "show", "--db", db, job_id]) == 0
+    shown = json.loads(capsys.readouterr().out)
+    assert shown["status"] == "succeeded"
+    assert shown["attempts"] == 1
+    assert shown["report"]["report"]["outcome"] == "succeeded"
+
+
+def test_jobs_show_unknown_job(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    db = str(tmp_path / "jobs.db")
+    assert main(["db", "upgrade", "--db", db]) == 0
+    assert main(["jobs", "show", "--db", db, "00000000-0000-4000-8000-000000000000"]) == 1
+    assert "no job" in capsys.readouterr().err
+
+
+def test_jobs_submit_with_the_wrong_model(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    db = str(tmp_path / "jobs.db")
+    model = relu_model(tmp_path / "m.onnx")
+    other = relu_model(tmp_path / "o.onnx", ["N", 3, 8, 9])
+    manifest = tmp_path / "manifest.yaml"
+    manifest.write_text(dump_document(manifest_for(model), "yaml"), encoding="utf-8")
+    assert main(["db", "upgrade", "--db", db]) == 0
+    store = str(tmp_path / "store")
+    assert main(["jobs", "submit", "--db", db, "--store", store, str(manifest), str(other)]) == 1
+    assert "but the manifest names" in capsys.readouterr().err

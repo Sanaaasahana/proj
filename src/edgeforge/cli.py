@@ -5,10 +5,15 @@ from __future__ import annotations
 import argparse
 import platform
 import sys
-from collections.abc import Sequence
+import uuid
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from edgeforge import __version__
+
+if TYPE_CHECKING:
+    from sqlalchemy import Engine
 
 DEFAULT_SCHEMA_DIR = Path("schemas")
 
@@ -93,7 +98,140 @@ def build_parser() -> argparse.ArgumentParser:
         help="Memory limit per repeat, in MiB (default: %(default)s).",
     )
     bench_run.add_argument("--out", type=Path, default=None, help="Also write the result here.")
+
+    db = commands.add_parser("db", help="Manage the job database.")
+    db_commands = db.add_subparsers(dest="db_command", metavar="ACTION")
+    db_upgrade = db_commands.add_parser("upgrade", help="Create or migrate the database schema.")
+    _add_db_argument(db_upgrade)
+
+    jobs = commands.add_parser("jobs", help="Queue jobs and look at them (local mode).")
+    jobs_commands = jobs.add_subparsers(dest="jobs_command", metavar="ACTION")
+    submit = jobs_commands.add_parser(
+        "submit", help="Store a model and queue a benchmark job; print the job id."
+    )
+    _add_db_argument(submit)
+    _add_store_argument(submit)
+    submit.add_argument("manifest", type=Path, help="Benchmark manifest (YAML or JSON).")
+    submit.add_argument("model", type=Path, help="The ONNX file the manifest names.")
+    submit.add_argument("--device-id", type=uuid.UUID, default=None, help="Only this device.")
+    submit.add_argument("--timeout", type=float, default=600.0, help="Seconds per repeat.")
+    submit.add_argument("--memory-mb", type=int, default=4096, help="MiB per repeat.")
+    submit.add_argument("--max-attempts", type=int, default=3, help="Tries before giving up.")
+    show = jobs_commands.add_parser("show", help="Print a job's status and report as JSON.")
+    _add_db_argument(show)
+    show.add_argument("job_id", type=uuid.UUID)
+
+    agent = commands.add_parser("agent", help="Run the device agent.")
+    agent_commands = agent.add_subparsers(dest="agent_command", metavar="ACTION")
+    agent_run = agent_commands.add_parser(
+        "run",
+        help="Register this device and run benchmark jobs from the database (local mode).",
+    )
+    _add_db_argument(agent_run)
+    _add_store_argument(agent_run)
+    agent_run.add_argument(
+        "--home", type=Path, default=None, help="Agent state directory (default: per-user)."
+    )
+    agent_run.add_argument("--once", action="store_true", help="Exit after one job.")
     return parser
+
+
+def _add_db_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--db",
+        required=True,
+        help="Database URL (postgresql+psycopg://...) or a path to a SQLite file.",
+    )
+
+
+def _add_store_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--store", type=Path, required=True, help="Local artifact store directory.")
+
+
+def _engine(db: str) -> Engine:
+    from edgeforge.db.engine import make_engine, sqlite_url  # noqa: PLC0415
+
+    return make_engine(db if "://" in db else sqlite_url(Path(db)))
+
+
+def _db_upgrade(db: str) -> int:
+    from edgeforge.db.migrate import upgrade  # noqa: PLC0415
+
+    upgrade(_engine(db))
+    print("database is at the latest schema")
+    return 0
+
+
+def _jobs_submit(args: argparse.Namespace) -> int:
+    from edgeforge.agent.control import submit_benchmark  # noqa: PLC0415
+    from edgeforge.contracts.agent import JobLimits  # noqa: PLC0415
+    from edgeforge.contracts.benchmark import BenchmarkManifest  # noqa: PLC0415
+    from edgeforge.contracts.io import ContractError, load_file  # noqa: PLC0415
+    from edgeforge.db.queue import JobQueue  # noqa: PLC0415
+    from edgeforge.storage.local import LocalArtifactStore  # noqa: PLC0415
+
+    try:
+        manifest = load_file(BenchmarkManifest, args.manifest)
+        limits = JobLimits(timeout_s=args.timeout, memory_bytes=args.memory_mb * 1024 * 1024)
+        job_id = submit_benchmark(
+            JobQueue(_engine(args.db)),
+            LocalArtifactStore(args.store),
+            manifest,
+            args.model,
+            limits,
+            device_id=args.device_id,
+            max_attempts=args.max_attempts,
+        )
+    except (ContractError, OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(job_id)
+    return 0
+
+
+def _jobs_show(db: str, job_id: uuid.UUID) -> int:
+    import json  # noqa: PLC0415
+
+    from edgeforge.db.queue import JobQueue  # noqa: PLC0415
+
+    job = JobQueue(_engine(db)).get(job_id)
+    if job is None:
+        print(f"error: no job {job_id}", file=sys.stderr)
+        return 1
+    view = {
+        "id": str(job.id),
+        "kind": job.kind,
+        "status": job.status.value,
+        "attempts": job.attempts,
+        "max_attempts": job.max_attempts,
+        "device_id": None if job.device_id is None else str(job.device_id),
+        "created_at": job.created_at.isoformat(),
+        "finished_at": None if job.finished_at is None else job.finished_at.isoformat(),
+        "report": job.result if job.result is not None else job.error,
+    }
+    print(json.dumps(view, indent=2))
+    return 0
+
+
+def _agent_run(args: argparse.Namespace) -> int:
+    import logging  # noqa: PLC0415
+
+    from edgeforge.agent.control import LocalControlPlane  # noqa: PLC0415
+    from edgeforge.agent.identity import default_agent_home  # noqa: PLC0415
+    from edgeforge.agent.worker import Agent  # noqa: PLC0415
+    from edgeforge.storage.local import LocalArtifactStore  # noqa: PLC0415
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    control = LocalControlPlane(_engine(args.db), LocalArtifactStore(args.store))
+    agent = Agent(control, args.home or default_agent_home())
+    try:
+        agent.run(once=args.once)
+    except KeyboardInterrupt:
+        agent.stop()
+    except RuntimeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    return 0
 
 
 def _bench_run(
@@ -174,22 +312,28 @@ def _schemas_export(directory: Path, *, check: bool) -> int:
     return 0
 
 
+_ACTIONS: dict[tuple[str, str], Callable[[argparse.Namespace], int]] = {
+    ("schemas", "export"): lambda a: _schemas_export(a.dir, check=a.check),
+    ("device", "discover"): lambda a: _device_discover(a.home, bench=a.bench),
+    ("bench", "run"): lambda a: _bench_run(
+        a.manifest, a.model, timeout=a.timeout, memory_mb=a.memory_mb, out=a.out
+    ),
+    ("db", "upgrade"): lambda a: _db_upgrade(a.db),
+    ("jobs", "submit"): _jobs_submit,
+    ("jobs", "show"): lambda a: _jobs_show(a.db, a.job_id),
+    ("agent", "run"): _agent_run,
+}
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI and return a process exit code."""
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command == "schemas" and args.schemas_command == "export":
-        return _schemas_export(args.dir, check=args.check)
-    if args.command == "device" and args.device_command == "discover":
-        return _device_discover(args.home, bench=args.bench)
-    if args.command == "bench" and args.bench_command == "run":
-        return _bench_run(
-            args.manifest,
-            args.model,
-            timeout=args.timeout,
-            memory_mb=args.memory_mb,
-            out=args.out,
-        )
-    # A command group without an action, or no command at all: show help, fail.
-    parser.print_help(sys.stderr)
-    return 2
+    command = args.command
+    action = getattr(args, f"{command}_command", None) if command else None
+    handler = _ACTIONS.get((command, action)) if action else None
+    if handler is None:
+        # A command group without an action, or no command at all: show help, fail.
+        parser.print_help(sys.stderr)
+        return 2
+    return handler(args)
