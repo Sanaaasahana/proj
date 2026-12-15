@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+import psutil
 import pytest
 from pydantic import JsonValue
 
+from edgeforge.benchmark.background import BackgroundLoadError
 from edgeforge.benchmark.onnxruntime_cpu import InputMismatchError, random_inputs
 from edgeforge.benchmark.run import (
     BenchmarkFailedError,
@@ -19,6 +22,7 @@ from edgeforge.benchmark.run import (
     check_supported,
     run_benchmark,
 )
+from edgeforge.benchmark.thermal import NullThermalSource, ThermalReading
 from edgeforge.contracts.benchmark import (
     Metric,
     MetricValue,
@@ -89,18 +93,12 @@ def test_random_input_mismatches(
         ({"runtime": {"device": "cuda:0"}}, "supports only 'CPU'"),
         ({"runtime": {"version": "0.0.1"}}, "pins onnxruntime 0.0.1"),
         ({"concurrency": 2}, "concurrency 2"),
-        ({"background": {"kind": "cpu", "threads": 1}}, "background load"),
-        ({"thermal_sample_interval_s": 1.0}, "thermal sampling"),
         (
             {
                 "input": {"kind": "dataset", "artifact": "sha256:" + "b" * 64, "sample_count": 5},
                 "measured": ["e2e_latency_ms_p50"],
             },
             "dataset input",
-        ),
-        (
-            {"thermal_sample_interval_s": 1.0, "measured": ["temperature_c_max"]},
-            "metrics not supported: temperature_c_max",
         ),
     ],
 )
@@ -251,7 +249,8 @@ def test_missing_peak_memory_is_not_measured_never_zero(tmp_path: Path) -> None:
     model = relu_model(tmp_path / "m.onnx")
     result = run_benchmark(manifest_for(model), model, LIMITS, run=_reporting(_report(), peak=None))
     assert result.metrics[Metric.PEAK_RSS_MB] == NotMeasured(
-        not_measured="unavailable", detail="2 of 2 repeats had no value"
+        not_measured="unavailable",
+        detail="2 of 2 repeats: the OS reported no peak memory for the process",
     )
 
 
@@ -299,3 +298,109 @@ def test_aggregate_needs_every_repeat(tmp_path: Path) -> None:
     one = RepeatMeasurement(load_ms=1, latencies_ms=(1.0,) * 5, loop_s=1, peak_rss_bytes=MIB)
     with pytest.raises(ValueError, match="expected 2 repeats, got 1"):
         aggregate(manifest, [one], NOW)
+
+
+# ------------------------------------------------------ thermal and background
+
+
+class _AlwaysThrottled:
+    def read(self) -> ThermalReading:
+        return ThermalReading(temperature_c=84.5, throttled=True)
+
+
+def _sleeping_reporter(seconds: float) -> Callable[[TaskSpec, Limits], RunOutcome]:
+    """A fake repeat whose measured loop is a real sleep, so samplers can see it."""
+
+    def run(spec: TaskSpec, limits: Limits) -> RunOutcome:
+        start = time.perf_counter_ns()
+        time.sleep(seconds)
+        end = time.perf_counter_ns()
+        report = _report(loop_ns=end - start, loop_start_ns=start, loop_end_ns=end)
+        return RunOutcome(
+            status=RunStatus.SUCCEEDED, result=report, duration_s=seconds, peak_rss_bytes=MIB
+        )
+
+    return run
+
+
+THERMAL = ["temperature_c_max", "throttled_time_fraction", "latency_ms_p50"]
+
+
+def test_forced_throttling_run_is_detected(tmp_path: Path) -> None:
+    model = relu_model(tmp_path / "m.onnx")
+    manifest = manifest_for(model, thermal_sample_interval_s=0.01, measured=THERMAL)
+    result = run_benchmark(
+        manifest, model, LIMITS, run=_sleeping_reporter(0.2), thermal_source=_AlwaysThrottled()
+    )
+    assert result.metrics[Metric.TEMPERATURE_C_MAX] == MetricValue(
+        value=84.5, repeat_values=(84.5, 84.5)
+    )
+    assert result.metrics[Metric.THROTTLED_TIME_FRACTION] == MetricValue(
+        value=1.0, repeat_values=(1.0, 1.0)
+    )
+
+
+def test_device_without_sensors_reports_thermal_as_unavailable(tmp_path: Path) -> None:
+    model = relu_model(tmp_path / "m.onnx")
+    manifest = manifest_for(model, thermal_sample_interval_s=0.01, measured=THERMAL)
+    result = run_benchmark(
+        manifest, model, LIMITS, run=_sleeping_reporter(0.1), thermal_source=NullThermalSource()
+    )
+    outcome = result.metrics[Metric.TEMPERATURE_C_MAX]
+    assert isinstance(outcome, NotMeasured)
+    assert outcome.not_measured == "unavailable"
+    assert isinstance(result.metrics[Metric.LATENCY_MS_P50], MetricValue)
+
+
+def test_real_run_with_thermal_sampling_and_background_load(tmp_path: Path) -> None:
+    model = relu_model(tmp_path / "m.onnx")
+    manifest = manifest_for(
+        model,
+        thermal_sample_interval_s=0.005,
+        background={"kind": "cpu", "threads": 1, "duty_cycle": 0.5},
+        measured_runs=20000,
+        repeats=1,
+        measured=THERMAL,
+    )
+    result = run_benchmark(manifest, model, LIMITS, thermal_source=_AlwaysThrottled())
+    fraction = result.metrics[Metric.THROTTLED_TIME_FRACTION]
+    # 20,000 calls take far longer than the 5 ms interval (even at Windows' ~16 ms
+    # timer resolution), so readings land inside the loop.
+    assert fraction == MetricValue(value=1.0, repeat_values=(1.0,))
+    assert not [
+        p
+        for p in psutil.Process().children(recursive=True)
+        if p.is_running() and p.status() != psutil.STATUS_ZOMBIE
+    ]
+
+
+def test_background_load_that_dies_fails_the_benchmark(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class DyingLoad:
+        def __init__(self, threads: int, duty_cycle: float) -> None:
+            assert (threads, duty_cycle) == (2, 0.25)
+
+        def __enter__(self) -> DyingLoad:
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            return None
+
+        def check(self) -> None:
+            raise BackgroundLoadError("1 of 2 background load processes exited ([1])")
+
+    monkeypatch.setattr("edgeforge.benchmark.run.CpuLoad", DyingLoad)
+    model = relu_model(tmp_path / "m.onnx")
+    manifest = manifest_for(model, background={"kind": "cpu", "threads": 2, "duty_cycle": 0.25})
+    with pytest.raises(BackgroundLoadError, match="1 of 2"):
+        run_benchmark(manifest, model, LIMITS, run=_reporting(_report()))
+
+
+def test_missing_loop_window_is_rejected(tmp_path: Path) -> None:
+    model = relu_model(tmp_path / "m.onnx")
+    manifest = manifest_for(model, thermal_sample_interval_s=0.01, measured=THERMAL)
+    with pytest.raises(RuntimeError, match="did not report its measured loop window"):
+        run_benchmark(
+            manifest, model, LIMITS, run=_reporting(_report()), thermal_source=_AlwaysThrottled()
+        )

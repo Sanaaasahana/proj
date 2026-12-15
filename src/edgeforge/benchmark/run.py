@@ -16,15 +16,23 @@ Metric definitions:
 * ``load_time_ms``: time to create the inference session from the model file.
 * ``peak_accelerator_memory_mb``: recorded as not measured (``unavailable``): the CPU
   backend has no accelerator.
+* ``temperature_c_max`` and ``throttled_time_fraction``: from thermal readings taken
+  every ``thermal_sample_interval_s`` during the repeat, counting only those inside the
+  measured loop (:mod:`edgeforge.benchmark.thermal`). The fraction is the share of
+  those readings that saw throttling.
+
+A ``background`` load is started before each repeat and stopped after it
+(:mod:`edgeforge.benchmark.background`); if a load process dies during the repeat, the
+benchmark fails, because the condition it promised was not held.
 
 Not supported yet, and refused rather than ignored: dataset input (and with it the
-end-to-end and per-stage metrics), concurrency above 1, background load and thermal
-sampling.
+end-to-end and per-stage metrics) and concurrency above 1.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib import metadata
@@ -33,7 +41,17 @@ from typing import Any, Final
 
 import numpy as np
 
+from edgeforge.benchmark.background import CpuLoad
+from edgeforge.benchmark.thermal import (
+    Missing,
+    ThermalSampler,
+    ThermalSource,
+    ThermalSummary,
+    default_thermal_source,
+    summarize,
+)
 from edgeforge.contracts.benchmark import (
+    THERMAL_METRICS,
     BenchmarkManifest,
     BenchmarkResult,
     DatasetInput,
@@ -60,6 +78,7 @@ MEASURED_METRICS: Final = frozenset(
         Metric.THROUGHPUT_FPS,
         Metric.PEAK_RSS_MB,
         Metric.LOAD_TIME_MS,
+        *THERMAL_METRICS,
     }
 )
 UNAVAILABLE_METRICS: Final = {
@@ -99,6 +118,8 @@ class RepeatMeasurement:
     latencies_ms: tuple[float, ...]
     loop_s: float
     peak_rss_bytes: int | None
+    thermal: ThermalSummary | None = None
+    """Present when the protocol sampled thermal data."""
 
 
 def check_supported(manifest: BenchmarkManifest, installed_version: str | None) -> None:
@@ -120,10 +141,6 @@ def check_supported(manifest: BenchmarkManifest, installed_version: str | None) 
         problems.append("dataset input is not supported yet (random input only)")
     if protocol.concurrency != 1:
         problems.append(f"concurrency {protocol.concurrency} is not supported yet (only 1)")
-    if protocol.background is not None:
-        problems.append("background load is not supported yet")
-    if protocol.thermal_sample_interval_s is not None:
-        problems.append("thermal sampling is not supported yet")
     unknown = sorted(
         m.value for m in manifest.measured if m not in MEASURED_METRICS | set(UNAVAILABLE_METRICS)
     )
@@ -151,11 +168,13 @@ def run_benchmark(
     *,
     run: Runner = run_task,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    thermal_source: ThermalSource | None = None,
 ) -> BenchmarkResult:
     """Run every repeat of ``manifest`` on ``model_path`` and return the measured result.
 
     Raises :class:`UnsupportedManifestError` or :class:`ModelMismatchError` before
     running anything, and :class:`BenchmarkFailedError` if any repeat fails.
+    ``thermal_source`` defaults to this platform's sensors.
     """
     installed = installed_onnxruntime()
     check_supported(manifest, installed)
@@ -172,13 +191,49 @@ def run_benchmark(
         "measured_runs": protocol.measured_runs,
         "threads": manifest.runtime.threads,
     }
+    interval = protocol.thermal_sample_interval_s
+    source = None
+    if interval is not None:
+        source = thermal_source if thermal_source is not None else default_thermal_source()
     repeats: list[RepeatMeasurement] = []
     for index in range(protocol.repeats):
-        outcome = run(TaskSpec(target=TARGET, payload=payload), limits)
+        with ExitStack() as stack:
+            load = None
+            if protocol.background is not None:
+                load = stack.enter_context(
+                    CpuLoad(protocol.background.threads, protocol.background.duty_cycle)
+                )
+            sampler = None
+            if source is not None and interval is not None:
+                sampler = stack.enter_context(ThermalSampler(source, interval))
+            outcome = run(TaskSpec(target=TARGET, payload=payload), limits)
+            if load is not None:
+                load.check()
         if not outcome.ok:
             raise BenchmarkFailedError(index, outcome)
-        repeats.append(_parse_repeat(outcome, manifest, index))
+        measurement = _parse_repeat(outcome, manifest, index)
+        if sampler is not None:
+            start_ns, end_ns = _loop_window(outcome, index)
+            thermal = summarize(sampler.readings, start_ns, end_ns, error=sampler.error)
+            measurement = RepeatMeasurement(
+                load_ms=measurement.load_ms,
+                latencies_ms=measurement.latencies_ms,
+                loop_s=measurement.loop_s,
+                peak_rss_bytes=measurement.peak_rss_bytes,
+                thermal=thermal,
+            )
+        repeats.append(measurement)
     return aggregate(manifest, repeats, clock())
+
+
+def _loop_window(outcome: RunOutcome, index: int) -> tuple[int, int]:
+    report = outcome.result
+    start = report.get("loop_start_ns") if isinstance(report, dict) else None
+    end = report.get("loop_end_ns") if isinstance(report, dict) else None
+    if not isinstance(start, int) or not isinstance(end, int) or end < start:
+        msg = f"repeat {index + 1} did not report its measured loop window"
+        raise RuntimeError(msg)
+    return start, end
 
 
 def _parse_repeat(
@@ -219,8 +274,8 @@ def _parse_repeat(
     )
 
 
-def repeat_metric(metric: Metric, repeat: RepeatMeasurement) -> float | None:
-    """One repeat's value of ``metric``; None when the repeat has no data for it."""
+def repeat_metric(metric: Metric, repeat: RepeatMeasurement) -> float | Missing:
+    """One repeat's value of ``metric``, or why it has none."""
     if metric in PERCENTILES:
         return float(np.percentile(repeat.latencies_ms, PERCENTILES[metric], method="linear"))
     if metric is Metric.THROUGHPUT_FPS:
@@ -228,9 +283,22 @@ def repeat_metric(metric: Metric, repeat: RepeatMeasurement) -> float | None:
     if metric is Metric.LOAD_TIME_MS:
         return repeat.load_ms
     if metric is Metric.PEAK_RSS_MB:
-        return None if repeat.peak_rss_bytes is None else repeat.peak_rss_bytes / MIB
+        if repeat.peak_rss_bytes is None:
+            return Missing("unavailable", "the OS reported no peak memory for the process")
+        return repeat.peak_rss_bytes / MIB
+    if metric in THERMAL_METRICS:
+        return _thermal_metric(metric, repeat)
     msg = f"{metric.value} is not a per-repeat metric"
     raise ValueError(msg)
+
+
+def _thermal_metric(metric: Metric, repeat: RepeatMeasurement) -> float | Missing:
+    if repeat.thermal is None:
+        msg = f"{metric.value} needs thermal sampling"
+        raise ValueError(msg)
+    if metric is Metric.TEMPERATURE_C_MAX:
+        return repeat.thermal.temperature_c_max
+    return repeat.thermal.throttled_fraction
 
 
 def aggregate(
@@ -248,12 +316,12 @@ def aggregate(
             )
             continue
         values = [repeat_metric(metric, r) for r in repeats]
-        present = [v for v in values if v is not None]
-        if len(present) != len(values):
-            metrics[metric] = NotMeasured(
-                not_measured="unavailable",
-                detail=f"{len(values) - len(present)} of {len(values)} repeats had no value",
-            )
+        present = [v for v in values if not isinstance(v, Missing)]
+        missing = [v for v in values if isinstance(v, Missing)]
+        if missing:
+            first = missing[0]
+            detail = f"{len(missing)} of {len(values)} repeats: {first.detail}"
+            metrics[metric] = NotMeasured(not_measured=first.kind, detail=detail[:500])
             continue
         metrics[metric] = MetricValue(value=float(np.median(present)), repeat_values=tuple(present))
     result = BenchmarkResult(

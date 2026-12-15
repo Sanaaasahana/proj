@@ -40,3 +40,4 @@ was decided, why, and what would make us revisit it.
 | [0020](0020-statistics-with-scipy.md) | Experiment statistics on NumPy and SciPy, resampling devices | Accepted |
 | [0021](0021-device-fingerprint-discovery.md) | Device fingerprint and basic hardware discovery | Accepted |
 | [0022](0022-onnxruntime-cpu-benchmark-runner.md) | ONNX Runtime CPU benchmark runner | Accepted |
+| [0023](0023-thermal-sampling-and-background-load.md) | Thermal sampling, throttling detection and background CPU load | Accepted |
