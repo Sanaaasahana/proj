@@ -1,6 +1,6 @@
 # 0004. PostgreSQL in server mode, SQLite in local mode, one schema
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Deciders: Sahana
 

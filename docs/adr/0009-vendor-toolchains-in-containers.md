@@ -1,6 +1,6 @@
 # 0009. Vendor compilers in per-vendor containers, SDKs supplied by the user
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Deciders: Sahana
 

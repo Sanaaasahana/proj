@@ -1,6 +1,6 @@
 # 0003. FastAPI for the API and a React single-page app for the web UI
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Deciders: Sahana
 

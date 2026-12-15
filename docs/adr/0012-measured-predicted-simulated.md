@@ -1,6 +1,6 @@
 # 0012. Measure before predicting, and keep measured, predicted and simulated apart
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Deciders: Sahana
 

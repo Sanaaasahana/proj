@@ -1,6 +1,6 @@
 # 0011. One backend interface with a shared conformance suite
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Deciders: Sahana
 

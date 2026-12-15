@@ -1,6 +1,6 @@
 # 0008. ONNX-only model input and post-training quantization only in v1
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Deciders: Sahana
 
