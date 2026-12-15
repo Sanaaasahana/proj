@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "job_id": "0b7e4c1a-5d2f-4a8b-9c3d-2e1f0a9b8c7d",
+  "attempt": 1,
+  "report": {
+    "outcome": "failed",
+    "failure": "memory_limit",
+    "message": "process tree used 4400000000 bytes; the limit is 4294967296",
+    "retryable": false,
+    "details": {
+      "peak_rss_bytes": 4400000000
+    },
+    "duration_s": 37.2
+  }
+}

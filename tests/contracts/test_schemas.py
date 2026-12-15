@@ -53,6 +53,10 @@ def _load_fixture(path: Path) -> object:
         ("deployment-spec-detection.yaml", "deployment-spec.v1.schema.json"),
         ("deployment-spec-minimal.yaml", "deployment-spec.v1.schema.json"),
         ("model-passport.yaml", "model-passport.v1.schema.json"),
+        ("agent-registration.json", "agent-registration.v1.schema.json"),
+        ("agent-job-assignment.json", "agent-job-assignment.v1.schema.json"),
+        ("agent-job-report-succeeded.json", "agent-job-report.v1.schema.json"),
+        ("agent-job-report-failed.json", "agent-job-report.v1.schema.json"),
     ],
 )
 def test_fixtures_validate_against_committed_schema(fixture: str, schema_file: str) -> None:
@@ -75,7 +79,7 @@ def test_write_reports_changes_and_removes_orphans(tmp_path: Path) -> None:
     unrelated = tmp_path / "notes.txt"
     unrelated.write_text("keep me", encoding="utf-8")
 
-    assert stale_schema_files(tmp_path) == [*sorted(CONTRACT_SCHEMAS), orphan.name]
+    assert stale_schema_files(tmp_path) == [*CONTRACT_SCHEMAS, orphan.name]
     changed = write_schema_files(tmp_path)
     assert sorted(changed) == sorted([*CONTRACT_SCHEMAS, orphan.name])
     assert not orphan.exists()

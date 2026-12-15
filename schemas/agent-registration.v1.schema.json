@@ -1,0 +1,298 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:edgeforge:schema:agent-registration.v1.schema.json",
+  "$defs": {
+    "Accelerator": {
+      "additionalProperties": false,
+      "description": "A GPU or NPU attached to the machine.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "gpu",
+            "npu"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "vendor": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Vendor",
+          "type": "string"
+        },
+        "model": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "driver_version": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Driver Version"
+        },
+        "memory_bytes": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Memory Bytes"
+        }
+      },
+      "required": [
+        "kind",
+        "vendor",
+        "model"
+      ],
+      "title": "Accelerator",
+      "type": "object"
+    },
+    "Capability": {
+      "additionalProperties": false,
+      "description": "One backend on one device that the agent can run jobs on.",
+      "properties": {
+        "backend": {
+          "description": "e.g. 'onnxruntime', 'tensorrt', 'hailort'.",
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+          "title": "Backend",
+          "type": "string"
+        },
+        "device": {
+          "description": "Runtime device string, e.g. 'cpu' or 'cuda:0'.",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Device",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "backend",
+        "device",
+        "version"
+      ],
+      "title": "Capability",
+      "type": "object"
+    },
+    "Cpu": {
+      "additionalProperties": false,
+      "description": "CPU identity and the features that change inference speed.",
+      "properties": {
+        "model": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "architecture": {
+          "enum": [
+            "x86_64",
+            "aarch64",
+            "armv7l"
+          ],
+          "title": "Architecture",
+          "type": "string"
+        },
+        "physical_cores": {
+          "minimum": 1,
+          "title": "Physical Cores",
+          "type": "integer"
+        },
+        "logical_cores": {
+          "minimum": 1,
+          "title": "Logical Cores",
+          "type": "integer"
+        },
+        "flags": {
+          "default": [],
+          "description": "Instruction-set flags such as avx2 or neon; stored sorted.",
+          "items": {
+            "pattern": "^[a-z0-9_.]{1,32}$",
+            "type": "string"
+          },
+          "title": "Flags",
+          "type": "array"
+        }
+      },
+      "required": [
+        "model",
+        "architecture",
+        "physical_cores",
+        "logical_cores"
+      ],
+      "title": "Cpu",
+      "type": "object"
+    },
+    "DeviceFingerprint": {
+      "additionalProperties": false,
+      "description": "A machine description with its identifying hash.",
+      "properties": {
+        "machine_id": {
+          "description": "Random id the agent creates once and keeps, so identical machines differ.",
+          "format": "uuid",
+          "title": "Machine Id",
+          "type": "string"
+        },
+        "hostname": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Hostname",
+          "type": "string"
+        },
+        "os": {
+          "$ref": "#/$defs/OperatingSystem"
+        },
+        "cpu": {
+          "$ref": "#/$defs/Cpu"
+        },
+        "ram_bytes": {
+          "minimum": 1,
+          "title": "Ram Bytes",
+          "type": "integer"
+        },
+        "accelerators": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Accelerator"
+          },
+          "title": "Accelerators",
+          "type": "array"
+        },
+        "runtimes": {
+          "description": "Installed runtime versions, e.g. onnxruntime.",
+          "patternProperties": {
+            "^[a-z0-9][a-z0-9_.-]{0,63}$": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "propertyNames": {
+            "description": "Lower-case identifier: letters, digits, '_', '.', '-'; at most 64."
+          },
+          "title": "Runtimes",
+          "type": "object"
+        },
+        "fingerprint_id": {
+          "description": "Lower-case hex SHA-256 digest with a 'sha256:' prefix.",
+          "examples": [
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Fingerprint Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "machine_id",
+        "hostname",
+        "os",
+        "cpu",
+        "ram_bytes",
+        "fingerprint_id"
+      ],
+      "title": "DeviceFingerprint",
+      "type": "object"
+    },
+    "OperatingSystem": {
+      "additionalProperties": false,
+      "description": "The OS as the agent reports it.",
+      "properties": {
+        "name": {
+          "description": "e.g. 'Ubuntu', 'Windows', 'Raspberry Pi OS'.",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        },
+        "kernel": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kernel"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "title": "OperatingSystem",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Sent by an agent when it starts.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "agent_version": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Agent Version",
+      "type": "string"
+    },
+    "fingerprint": {
+      "$ref": "#/$defs/DeviceFingerprint"
+    },
+    "capabilities": {
+      "items": {
+        "$ref": "#/$defs/Capability"
+      },
+      "minItems": 1,
+      "title": "Capabilities",
+      "type": "array"
+    },
+    "max_concurrent_jobs": {
+      "default": 1,
+      "maximum": 64,
+      "minimum": 1,
+      "title": "Max Concurrent Jobs",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema_version",
+    "agent_version",
+    "fingerprint",
+    "capabilities"
+  ],
+  "title": "AgentRegistration",
+  "type": "object"
+}

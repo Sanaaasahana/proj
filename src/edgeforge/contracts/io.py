@@ -22,6 +22,15 @@ from typing import Any, Final, Literal, NoReturn, TypeVar, assert_never
 import yaml
 from pydantic import BaseModel, ValidationError
 
+from edgeforge.contracts.agent import (
+    AGENT_PROTOCOL_VERSION,
+    AgentRegistration,
+    JobAssignment,
+    JobReport,
+    LeaseRenewal,
+    LeaseRenewed,
+    RegistrationAccepted,
+)
 from edgeforge.contracts.benchmark import (
     MANIFEST_SCHEMA_VERSION,
     RESULT_SCHEMA_VERSION,
@@ -172,6 +181,17 @@ _CONTRACTS: Final[dict[type[BaseModel], _ContractSpec]] = {
     BenchmarkResult: _ContractSpec(BenchmarkResult, RESULT_SCHEMA_VERSION, {}),
     DeploymentSpec: _ContractSpec(DeploymentSpec, DEPLOYMENT_SCHEMA_VERSION, {}),
     ModelPassport: _ContractSpec(ModelPassport, PASSPORT_SCHEMA_VERSION, {}),
+    **{
+        message: _ContractSpec(message, AGENT_PROTOCOL_VERSION, {})
+        for message in (
+            AgentRegistration,
+            RegistrationAccepted,
+            JobAssignment,
+            LeaseRenewal,
+            LeaseRenewed,
+            JobReport,
+        )
+    },
 }
 
 
