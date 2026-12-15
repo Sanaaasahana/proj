@@ -33,6 +33,15 @@ REGISTERED = {
     "hypotheses/H4-adaptive-runtime.md": (
         "20268e6e69e02307c0976b3fc6ded47f09056dbfbd867e3f5cd5237b4e4df254"
     ),
+    "hypotheses/H5-forgeplan.md": (
+        "5abcbf72b8d5dcbcafce160afcf7f0300f21dab56451cdffd5640003f7f93ee4"
+    ),
+    "hypotheses/H6-forgesearch.md": (
+        "c4181bda62bdfd666316baf808b66dc3a53a516f096d91c81c4318fa2646bb29"
+    ),
+    "hypotheses/H7-adaptive-runtime.md": (
+        "7f599b7b106822ea152971b0dd4142cf44129d45653088f390d4121800046c7c"
+    ),
 }
 
 
@@ -71,6 +80,18 @@ def test_hypothesis_has_required_sections(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     assert re.match(r"# H\d+\. ", text)
     assert re.search(r"^- Registered: \d{4}-\d{2}-\d{2}$", text, re.MULTILINE)
-    assert re.search(r"^- Supersedes: (none|H\d+)$", text, re.MULTILINE)
+    assert re.search(r"^- Supersedes: (none|H\d+ \(.+\))$", text, re.MULTILINE)
     for heading in ("## Question", "## Primary outcomes and success thresholds", "## Analysis"):
         assert heading in text, f"{path.name} lacks {heading}"
+
+
+def test_superseded_hypotheses_exist_and_are_superseded_once() -> None:
+    ids = {path.name.split("-")[0] for path in HYPOTHESES.glob("H*.md")}
+    superseded: list[str] = []
+    for path in HYPOTHESES.glob("H*.md"):
+        match = re.search(r"^- Supersedes: (H\d+) ", path.read_text("utf-8"), re.MULTILINE)
+        if match:
+            assert match.group(1) in ids, f"{path.name} supersedes unknown {match.group(1)}"
+            assert match.group(1) != path.name.split("-")[0]
+            superseded.append(match.group(1))
+    assert len(superseded) == len(set(superseded)), "a hypothesis is superseded twice"
