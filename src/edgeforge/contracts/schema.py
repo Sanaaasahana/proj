@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from edgeforge.contracts.benchmark import BenchmarkManifest, BenchmarkResult
 from edgeforge.contracts.deployment import DeploymentSpec
+from edgeforge.contracts.passport import ModelPassport
 
 JSON_SCHEMA_DIALECT: Final = "https://json-schema.org/draft/2020-12/schema"
 SCHEMA_ID_BASE: Final = "urn:edgeforge:schema:"
@@ -24,6 +25,7 @@ CONTRACT_SCHEMAS: Final[dict[str, type[BaseModel]]] = {
     "benchmark-manifest.v1.schema.json": BenchmarkManifest,
     "benchmark-result.v1.schema.json": BenchmarkResult,
     "deployment-spec.v1.schema.json": DeploymentSpec,
+    "model-passport.v1.schema.json": ModelPassport,
 }
 
 

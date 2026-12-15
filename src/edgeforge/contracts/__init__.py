@@ -38,6 +38,11 @@ from edgeforge.contracts.io import (
     load_file,
     validate_document,
 )
+from edgeforge.contracts.passport import (
+    ModelPassport,
+    PassportReferenceError,
+    check_passport_references,
+)
 
 __all__ = [
     "Adaptation",
@@ -53,8 +58,10 @@ __all__ = [
     "Metric",
     "MetricValue",
     "ModelInfo",
+    "ModelPassport",
     "Objective",
     "OfflinePolicy",
+    "PassportReferenceError",
     "Precision",
     "Provenance",
     "QualityConstraint",
@@ -67,6 +74,7 @@ __all__ = [
     "Task",
     "UnsupportedSchemaVersionError",
     "Workload",
+    "check_passport_references",
     "check_result_matches_manifest",
     "dump_document",
     "load_document",

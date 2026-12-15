@@ -1,0 +1,67 @@
+# Model Passport, schema version 1. Compatibility fixture: every later EdgeForge
+# release must still load this file (ADR 0010). Do not edit; add a new one.
+# The model is fictional; hashes are placeholders.
+schema_version: 1
+identity:
+  name: pallet-detector
+  version: 1.2.0
+  family: YOLOX
+  task: object_detection
+  description: Detects pallets, forklifts and people in warehouse camera footage.
+source:
+  url: https://example.com/models/pallet-detector
+  citation: null
+  uploaded_by_user: true
+licence:
+  spdx_id: Apache-2.0
+  url: https://www.apache.org/licenses/LICENSE-2.0
+  redistribution_allowed: true
+architecture:
+  parameter_count: 8968255
+  opset_imports: {"": 17}
+  operators:
+    - {domain: "", op_type: Conv, count: 104}
+    - {domain: "", op_type: Sigmoid, count: 3}
+    - {domain: "", op_type: Concat, count: 18}
+inputs:
+  - {name: images, dtype: float32, shape: [batch, 3, 640, 640]}
+outputs:
+  - {name: output, dtype: float32, shape: [batch, 8400, 8]}
+preprocessing:
+  layout: NCHW
+  color_order: RGB
+  resize_width: 640
+  resize_height: 640
+  resize_mode: letterbox
+  scale: 1.0
+  mean: [0.0, 0.0, 0.0]
+  std: [1.0, 1.0, 1.0]
+labels: [pallet, forklift, person]
+variants:
+  - {artifact: sha256:1111111111111111111111111111111111111111111111111111111111111111, precision: fp32, size_bytes: 35900000, format: onnx}
+  - {artifact: sha256:2222222222222222222222222222222222222222222222222222222222222222, precision: int8, size_bytes: 9400000, format: onnx, derived_from: sha256:1111111111111111111111111111111111111111111111111111111111111111}
+  - artifact: sha256:3333333333333333333333333333333333333333333333333333333333333333
+    precision: fp16
+    size_bytes: 19100000
+    format: tensorrt_engine
+    backend: tensorrt
+    derived_from: sha256:1111111111111111111111111111111111111111111111111111111111111111
+evaluations:
+  - variant: sha256:1111111111111111111111111111111111111111111111111111111111111111
+    dataset: {name: warehouse-val, split: val, sample_count: 500}
+    metric: coco_map50
+    value: 0.71
+  - variant: sha256:2222222222222222222222222222222222222222222222222222222222222222
+    dataset: {name: warehouse-val, split: val, sample_count: 500}
+    metric: coco_map50
+    value: 0.69
+strengths:
+  - Robust to motion blur from moving forklifts.
+known_weaknesses:
+  - Misses pallets that are more than half occluded.
+  - Not evaluated on night-time footage.
+benchmarks:
+  - sha256:11029540952527f9ce304d7268561dd29605038044c3dd121461cbbe75b8563a
+generated:
+  edgeforge_version: 0.0.1
+  generated_at: "2026-12-15T08:30:00Z"

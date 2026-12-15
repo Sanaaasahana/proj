@@ -52,6 +52,7 @@ def _load_fixture(path: Path) -> object:
         ("benchmark-result-predicted.yaml", "benchmark-result.v1.schema.json"),
         ("deployment-spec-detection.yaml", "deployment-spec.v1.schema.json"),
         ("deployment-spec-minimal.yaml", "deployment-spec.v1.schema.json"),
+        ("model-passport.yaml", "model-passport.v1.schema.json"),
     ],
 )
 def test_fixtures_validate_against_committed_schema(fixture: str, schema_file: str) -> None:
