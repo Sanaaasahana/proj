@@ -32,3 +32,4 @@ was decided, why, and what would make us revisit it.
 | [0012](0012-measured-predicted-simulated.md) | Measure before predicting, and keep measured, predicted and simulated apart | Accepted |
 | [0013](0013-security-baseline.md) | Security baseline for a server that runs untrusted models | Accepted |
 | [0014](0014-docker-compose-hosting.md) | Self-hosting with Docker Compose and Caddy | Accepted |
+| [0015](0015-job-runner-limits-by-sampling.md) | Job runner enforces memory limits by sampling the process tree | Accepted |
