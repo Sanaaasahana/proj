@@ -19,3 +19,18 @@ A protocol fixes, in advance:
   happens to failed runs (reported, never silently dropped).
 - **Analysis:** tests, corrections, effect sizes, the code and command that produce
   every table and figure.
+
+## Required in specific protocols
+
+Sahana asked (15 Dec) that the frozen protocols state these explicitly:
+
+- **ForgePlan (H5):** how each spec's verdict (feasible, infeasible, insufficient
+  evidence) is decided by the oracle, and which specs of the missing-evidence suite
+  are expected to fall in each verdict.
+- **ForgeSearch (H6):** the budget, and the rank-based scoring of searches that find no
+  feasible configuration, with the sensitivity analysis on successful searches only.
+- **Adaptive runtime (H7):** the window length W, every constraint checked per window
+  including the memory budget, and quality scored on every labelled frame with skipped
+  and dropped frames carrying the last emitted output.
+- **Every protocol:** that results from the initial three devices are exploratory,
+  reported per device with effect sizes, with no generalisation beyond them.
