@@ -39,3 +39,4 @@ was decided, why, and what would make us revisit it.
 | [0019](0019-immutable-research-records.md) | Registered hypotheses and protocols are immutable, hash-pinned records | Accepted |
 | [0020](0020-statistics-with-scipy.md) | Experiment statistics on NumPy and SciPy, resampling devices | Accepted |
 | [0021](0021-device-fingerprint-discovery.md) | Device fingerprint and basic hardware discovery | Accepted |
+| [0022](0022-onnxruntime-cpu-benchmark-runner.md) | ONNX Runtime CPU benchmark runner | Accepted |

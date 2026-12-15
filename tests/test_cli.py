@@ -11,6 +11,9 @@ from edgeforge import __version__
 from edgeforge.agent.identity import MACHINE_ID_FILE
 from edgeforge.cli import main
 from edgeforge.contracts.agent import DeviceFingerprint
+from edgeforge.contracts.benchmark import BenchmarkResult
+from edgeforge.contracts.io import dump_document, load_file
+from tests.benchmark.models import manifest_for, relu_model
 
 
 def test_version_flag_prints_version_and_exits_zero(capsys: pytest.CaptureFixture[str]) -> None:
@@ -76,3 +79,36 @@ def test_device_discover_refuses_a_corrupt_machine_id(
 def test_device_without_action_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["device"]) == 2
     assert "usage: edgeforge" in capsys.readouterr().err
+
+
+def test_bench_run_prints_and_writes_the_result(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model = relu_model(tmp_path / "m.onnx")
+    manifest = tmp_path / "manifest.yaml"
+    manifest.write_text(dump_document(manifest_for(model), "yaml"), encoding="utf-8")
+    out = tmp_path / "result.json"
+    assert main(["bench", "run", str(manifest), str(model), "--out", str(out)]) == 0
+    printed = capsys.readouterr().out
+    result = load_file(BenchmarkResult, out)
+    assert json.loads(printed) == json.loads(out.read_text(encoding="utf-8"))
+    assert result.manifest_hash == manifest_for(model).conditions_hash()
+
+
+def test_bench_run_reports_an_unsupported_manifest(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model = relu_model(tmp_path / "m.onnx")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(dump_document(manifest_for(model, concurrency=4), "json"), encoding="utf-8")
+    assert main(["bench", "run", str(manifest), str(model)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "concurrency 4 is not supported yet" in captured.err
+
+
+def test_bench_run_reports_a_missing_manifest(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["bench", "run", str(tmp_path / "none.yaml"), str(tmp_path / "m.onnx")]) == 1
+    assert capsys.readouterr().err.startswith("error: ")
