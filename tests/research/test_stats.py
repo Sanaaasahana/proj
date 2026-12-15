@@ -54,9 +54,12 @@ def test_holm_caps_at_one_and_keeps_single_value() -> None:
     assert holm([0.2]) == [0.2]
 
 
-@pytest.mark.parametrize("values", [[], [1.5], [-0.1], [math.nan]])
-def test_holm_rejects(values: list[float]) -> None:
-    with pytest.raises(ValueError):
+@pytest.mark.parametrize(
+    ("values", "match"),
+    [([], "empty"), ([1.5], r"\[0, 1\]"), ([-0.1], r"\[0, 1\]"), ([math.nan], "finite")],
+)
+def test_holm_rejects(values: list[float], match: str) -> None:
+    with pytest.raises(ValueError, match=match):
         holm(values)
 
 
