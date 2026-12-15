@@ -1,0 +1,14 @@
+# Predicted result, schema version 1. Compatibility fixture: do not edit.
+schema_version: 1
+manifest_hash: sha256:11029540952527f9ce304d7268561dd29605038044c3dd121461cbbe75b8563a
+kind: predicted
+metrics:
+  latency_ms_p50:
+    value: 19.0
+    interval: [15.5, 23.0]
+  peak_rss_mb:
+    value: 430.0
+estimator:
+  name: forgepredict-gbt
+  version: 0.1.0
+created_at: "2026-12-15T07:50:00Z"

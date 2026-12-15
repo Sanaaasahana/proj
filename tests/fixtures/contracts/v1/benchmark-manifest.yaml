@@ -1,0 +1,31 @@
+# Benchmark manifest, schema version 1. Kept as a compatibility fixture: every later
+# EdgeForge release must still load this file (ADR 0010). Do not edit; add a new one.
+schema_version: 1
+device:
+  fingerprint_id: sha256:3b9c358f36f0a31b6ad3e14f309c7cf198ac9246e8316f9ce543d5b19ac02b80
+  os: Ubuntu 24.04
+  cpu: Intel(R) Core(TM) i7-1165G7 @ 2.80GHz
+  ram_gb: 16
+runtime:
+  backend: openvino
+  version: "2025.3.0"
+  device: CPU
+  threads: 4
+model:
+  artifact: sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+  precision: int8
+  input_shapes:
+    images: [1, 3, 640, 640]
+protocol:
+  warmup_runs: 20
+  measured_runs: 200
+  repeats: 5
+  concurrency: 1
+  input:
+    kind: random
+    seed: 0
+measured: [latency_ms_p50, latency_ms_p95, throughput_fps, peak_rss_mb, load_time_ms]
+provenance:
+  edgeforge_version: 0.0.1
+  git_commit: 0123456789abcdef0123456789abcdef01234567
+  started_at: "2026-12-15T13:10:00+05:30"

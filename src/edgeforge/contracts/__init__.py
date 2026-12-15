@@ -1,0 +1,53 @@
+"""Versioned data contracts shared by every part of EdgeForge (ADR 0010)."""
+
+from edgeforge.contracts.benchmark import (
+    BenchmarkManifest,
+    BenchmarkResult,
+    DatasetInput,
+    DeviceInfo,
+    Estimator,
+    MeasurementProtocol,
+    Metric,
+    MetricValue,
+    ModelInfo,
+    Precision,
+    Provenance,
+    RandomInput,
+    ResultKind,
+    ResultMismatchError,
+    RuntimeInfo,
+    check_result_matches_manifest,
+)
+from edgeforge.contracts.io import (
+    ContractError,
+    UnsupportedSchemaVersionError,
+    dump_document,
+    load_document,
+    load_file,
+    validate_document,
+)
+
+__all__ = [
+    "BenchmarkManifest",
+    "BenchmarkResult",
+    "ContractError",
+    "DatasetInput",
+    "DeviceInfo",
+    "Estimator",
+    "MeasurementProtocol",
+    "Metric",
+    "MetricValue",
+    "ModelInfo",
+    "Precision",
+    "Provenance",
+    "RandomInput",
+    "ResultKind",
+    "ResultMismatchError",
+    "RuntimeInfo",
+    "UnsupportedSchemaVersionError",
+    "check_result_matches_manifest",
+    "dump_document",
+    "load_document",
+    "load_file",
+    "validate_document",
+]

@@ -27,6 +27,21 @@ uv run mypy             # strict type check
 uv run edgeforge --version
 ```
 
+### Data contracts
+
+The formats that tie EdgeForge together live in `src/edgeforge/contracts/` as Pydantic
+models. So far: the benchmark manifest (how a measurement is taken) and the benchmark
+result (what it produced). Their JSON Schemas are generated into [`schemas/`](schemas/);
+after changing a contract model, regenerate and commit them:
+
+```sh
+uv run edgeforge schemas export          # rewrite schemas/
+uv run edgeforge schemas export --check  # exit 1 if schemas/ is stale (a test does this too)
+```
+
+Files under `tests/fixtures/contracts/v1/` are compatibility fixtures: every later
+release must still load them, so they are never edited, only added to.
+
 `uv.lock` is committed; CI runs with `UV_LOCKED=1`, so after changing dependencies in
 `pyproject.toml` run `uv lock` and commit the result.
 
