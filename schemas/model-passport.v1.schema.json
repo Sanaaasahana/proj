@@ -1,0 +1,667 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:edgeforge:schema:model-passport.v1.schema.json",
+  "$defs": {
+    "Architecture": {
+      "additionalProperties": false,
+      "description": "Size and operator make-up of the ONNX graph.",
+      "properties": {
+        "parameter_count": {
+          "minimum": 1,
+          "title": "Parameter Count",
+          "type": "integer"
+        },
+        "opset_imports": {
+          "additionalProperties": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "description": "Opset version per operator domain ('' is ai.onnx).",
+          "minProperties": 1,
+          "propertyNames": {
+            "maxLength": 128
+          },
+          "title": "Opset Imports",
+          "type": "object"
+        },
+        "operators": {
+          "items": {
+            "$ref": "#/$defs/OperatorCount"
+          },
+          "minItems": 1,
+          "title": "Operators",
+          "type": "array"
+        }
+      },
+      "required": [
+        "parameter_count",
+        "opset_imports",
+        "operators"
+      ],
+      "title": "Architecture",
+      "type": "object"
+    },
+    "Evaluation": {
+      "additionalProperties": false,
+      "description": "One accuracy score of one variant.",
+      "properties": {
+        "variant": {
+          "description": "Lower-case hex SHA-256 digest with a 'sha256:' prefix.",
+          "examples": [
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Variant",
+          "type": "string"
+        },
+        "dataset": {
+          "$ref": "#/$defs/EvaluationDataset"
+        },
+        "metric": {
+          "$ref": "#/$defs/QualityMetric"
+        },
+        "value": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "variant",
+        "dataset",
+        "metric",
+        "value"
+      ],
+      "title": "Evaluation",
+      "type": "object"
+    },
+    "EvaluationDataset": {
+      "additionalProperties": false,
+      "description": "The data an evaluation score was measured on.",
+      "properties": {
+        "name": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "split": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Split",
+          "type": "string"
+        },
+        "sample_count": {
+          "minimum": 1,
+          "title": "Sample Count",
+          "type": "integer"
+        },
+        "artifact": {
+          "anyOf": [
+            {
+              "description": "Lower-case hex SHA-256 digest with a 'sha256:' prefix.",
+              "examples": [
+                "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+              ],
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Hash of the exact evaluation subset, when stored.",
+          "title": "Artifact"
+        }
+      },
+      "required": [
+        "name",
+        "split",
+        "sample_count"
+      ],
+      "title": "EvaluationDataset",
+      "type": "object"
+    },
+    "Generation": {
+      "additionalProperties": false,
+      "description": "Which EdgeForge produced this passport, and when.",
+      "properties": {
+        "edgeforge_version": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Edgeforge Version",
+          "type": "string"
+        },
+        "generated_at": {
+          "description": "ISO 8601 timestamp with a time zone; stored in UTC.",
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "edgeforge_version",
+        "generated_at"
+      ],
+      "title": "Generation",
+      "type": "object"
+    },
+    "Identity": {
+      "additionalProperties": false,
+      "description": "What the model is.",
+      "properties": {
+        "name": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        },
+        "family": {
+          "description": "Architecture family, e.g. 'YOLOX' or 'MobileNetV3'.",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Family",
+          "type": "string"
+        },
+        "task": {
+          "$ref": "#/$defs/Task"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "family",
+        "task"
+      ],
+      "title": "Identity",
+      "type": "object"
+    },
+    "Licence": {
+      "additionalProperties": false,
+      "description": "Licence terms that decide whether EdgeForge may hand out the weights.",
+      "properties": {
+        "spdx_id": {
+          "description": "SPDX licence identifier such as 'Apache-2.0', 'LicenseRef-<name>' for a licence without one, or 'NOASSERTION' when the licence is unknown.",
+          "maxLength": 64,
+          "pattern": "^(NOASSERTION|LicenseRef-[A-Za-z0-9.-]+|[A-Za-z0-9][A-Za-z0-9.+-]*)$",
+          "title": "Spdx Id",
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "format": "uri",
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url"
+        },
+        "redistribution_allowed": {
+          "description": "Whether EdgeForge may offer the weights for download. When false, users import the weights themselves or follow the upstream link.",
+          "title": "Redistribution Allowed",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "spdx_id",
+        "redistribution_allowed"
+      ],
+      "title": "Licence",
+      "type": "object"
+    },
+    "OperatorCount": {
+      "additionalProperties": false,
+      "description": "How many nodes of one ONNX operator the graph contains.",
+      "properties": {
+        "domain": {
+          "description": "Operator domain; '' is the default ONNX domain.",
+          "maxLength": 128,
+          "title": "Domain",
+          "type": "string"
+        },
+        "op_type": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Op Type",
+          "type": "string"
+        },
+        "count": {
+          "minimum": 1,
+          "title": "Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "domain",
+        "op_type",
+        "count"
+      ],
+      "title": "OperatorCount",
+      "type": "object"
+    },
+    "Precision": {
+      "description": "Numeric precision of the model variant under test.",
+      "enum": [
+        "fp32",
+        "fp16",
+        "bf16",
+        "int8"
+      ],
+      "title": "Precision",
+      "type": "string"
+    },
+    "Preprocessing": {
+      "additionalProperties": false,
+      "description": "How to turn an image into the model's input tensor.\n\nPixel values are transformed as ``(pixel * scale - mean) / std`` per channel.",
+      "properties": {
+        "layout": {
+          "enum": [
+            "NCHW",
+            "NHWC"
+          ],
+          "title": "Layout",
+          "type": "string"
+        },
+        "color_order": {
+          "enum": [
+            "RGB",
+            "BGR",
+            "GRAY"
+          ],
+          "title": "Color Order",
+          "type": "string"
+        },
+        "resize_width": {
+          "minimum": 1,
+          "title": "Resize Width",
+          "type": "integer"
+        },
+        "resize_height": {
+          "minimum": 1,
+          "title": "Resize Height",
+          "type": "integer"
+        },
+        "resize_mode": {
+          "$ref": "#/$defs/ResizeMode"
+        },
+        "scale": {
+          "description": "Multiplier applied first, e.g. 1/255.",
+          "exclusiveMinimum": 0,
+          "title": "Scale",
+          "type": "number"
+        },
+        "mean": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Mean",
+          "type": "array"
+        },
+        "std": {
+          "items": {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "title": "Std",
+          "type": "array"
+        }
+      },
+      "required": [
+        "layout",
+        "color_order",
+        "resize_width",
+        "resize_height",
+        "resize_mode",
+        "scale",
+        "mean",
+        "std"
+      ],
+      "title": "Preprocessing",
+      "type": "object"
+    },
+    "QualityMetric": {
+      "description": "Accuracy metrics, each valid for one task. Values are fractions in [0, 1].",
+      "enum": [
+        "top1_accuracy",
+        "top5_accuracy",
+        "coco_map50",
+        "coco_map50_95"
+      ],
+      "title": "QualityMetric",
+      "type": "string"
+    },
+    "ResizeMode": {
+      "description": "How an image is fitted to the model's input size.",
+      "enum": [
+        "letterbox",
+        "stretch",
+        "center_crop"
+      ],
+      "title": "ResizeMode",
+      "type": "string"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "description": "Where the model came from.",
+      "properties": {
+        "url": {
+          "anyOf": [
+            {
+              "format": "uri",
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Upstream page or repository.",
+          "title": "Url"
+        },
+        "citation": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Paper or other reference.",
+          "title": "Citation"
+        },
+        "uploaded_by_user": {
+          "default": false,
+          "description": "True when a user uploaded it to EdgeForge.",
+          "title": "Uploaded By User",
+          "type": "boolean"
+        }
+      },
+      "title": "Source",
+      "type": "object"
+    },
+    "Task": {
+      "description": "Vision tasks supported in v1.",
+      "enum": [
+        "image_classification",
+        "object_detection"
+      ],
+      "title": "Task",
+      "type": "string"
+    },
+    "TensorSpec": {
+      "additionalProperties": false,
+      "description": "One model input or output.",
+      "properties": {
+        "name": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "dtype": {
+          "$ref": "#/$defs/TensorType"
+        },
+        "shape": {
+          "description": "Dimensions; a name such as 'batch' marks a dynamic dimension.",
+          "items": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+                "type": "string"
+              }
+            ]
+          },
+          "title": "Shape",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "dtype",
+        "shape"
+      ],
+      "title": "TensorSpec",
+      "type": "object"
+    },
+    "TensorType": {
+      "description": "Element types of model inputs and outputs.",
+      "enum": [
+        "float32",
+        "float16",
+        "bfloat16",
+        "int64",
+        "int32",
+        "int8",
+        "uint8",
+        "bool"
+      ],
+      "title": "TensorType",
+      "type": "string"
+    },
+    "Variant": {
+      "additionalProperties": false,
+      "description": "One stored form of the model, such as the FP32 ONNX file or a TensorRT engine.",
+      "properties": {
+        "artifact": {
+          "description": "Lower-case hex SHA-256 digest with a 'sha256:' prefix.",
+          "examples": [
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Artifact",
+          "type": "string"
+        },
+        "precision": {
+          "$ref": "#/$defs/Precision"
+        },
+        "size_bytes": {
+          "minimum": 1,
+          "title": "Size Bytes",
+          "type": "integer"
+        },
+        "format": {
+          "description": "File format, e.g. 'onnx' or 'tensorrt_engine'.",
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+          "title": "Format",
+          "type": "string"
+        },
+        "backend": {
+          "anyOf": [
+            {
+              "description": "Lower-case identifier: letters, digits, '_', '.', '-'; at most 64.",
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Backend the file is built for; null if portable.",
+          "title": "Backend"
+        },
+        "derived_from": {
+          "anyOf": [
+            {
+              "description": "Lower-case hex SHA-256 digest with a 'sha256:' prefix.",
+              "examples": [
+                "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+              ],
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Variant this one was converted or quantized from.",
+          "title": "Derived From"
+        }
+      },
+      "required": [
+        "artifact",
+        "precision",
+        "size_bytes",
+        "format"
+      ],
+      "title": "Variant",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Everything EdgeForge knows about one model.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "description": "Version of this passport format.",
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "identity": {
+      "$ref": "#/$defs/Identity"
+    },
+    "source": {
+      "$ref": "#/$defs/Source"
+    },
+    "licence": {
+      "$ref": "#/$defs/Licence"
+    },
+    "architecture": {
+      "$ref": "#/$defs/Architecture"
+    },
+    "inputs": {
+      "items": {
+        "$ref": "#/$defs/TensorSpec"
+      },
+      "minItems": 1,
+      "title": "Inputs",
+      "type": "array"
+    },
+    "outputs": {
+      "items": {
+        "$ref": "#/$defs/TensorSpec"
+      },
+      "minItems": 1,
+      "title": "Outputs",
+      "type": "array"
+    },
+    "preprocessing": {
+      "$ref": "#/$defs/Preprocessing"
+    },
+    "labels": {
+      "items": {
+        "maxLength": 256,
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Labels",
+      "type": "array"
+    },
+    "variants": {
+      "items": {
+        "$ref": "#/$defs/Variant"
+      },
+      "minItems": 1,
+      "title": "Variants",
+      "type": "array"
+    },
+    "evaluations": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Evaluation"
+      },
+      "title": "Evaluations",
+      "type": "array"
+    },
+    "strengths": {
+      "default": [],
+      "items": {
+        "maxLength": 2000,
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Strengths",
+      "type": "array"
+    },
+    "known_weaknesses": {
+      "default": [],
+      "items": {
+        "maxLength": 2000,
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Known Weaknesses",
+      "type": "array"
+    },
+    "benchmarks": {
+      "default": [],
+      "description": "Manifest hashes of benchmark results for this model.",
+      "items": {
+        "description": "Lower-case hex SHA-256 digest with a 'sha256:' prefix.",
+        "examples": [
+          "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "title": "Benchmarks",
+      "type": "array"
+    },
+    "generated": {
+      "$ref": "#/$defs/Generation"
+    }
+  },
+  "required": [
+    "schema_version",
+    "identity",
+    "source",
+    "licence",
+    "architecture",
+    "inputs",
+    "outputs",
+    "preprocessing",
+    "labels",
+    "variants",
+    "generated"
+  ],
+  "title": "ModelPassport",
+  "type": "object"
+}

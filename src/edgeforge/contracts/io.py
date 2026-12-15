@@ -29,6 +29,7 @@ from edgeforge.contracts.benchmark import (
     BenchmarkResult,
 )
 from edgeforge.contracts.deployment import DEPLOYMENT_SCHEMA_VERSION, DeploymentSpec
+from edgeforge.contracts.passport import PASSPORT_SCHEMA_VERSION, ModelPassport
 
 MAX_DOCUMENT_BYTES: Final = 1024 * 1024
 """Contract documents are small; anything bigger than 1 MiB is not one."""
@@ -170,6 +171,7 @@ _CONTRACTS: Final[dict[type[BaseModel], _ContractSpec]] = {
     BenchmarkManifest: _ContractSpec(BenchmarkManifest, MANIFEST_SCHEMA_VERSION, {}),
     BenchmarkResult: _ContractSpec(BenchmarkResult, RESULT_SCHEMA_VERSION, {}),
     DeploymentSpec: _ContractSpec(DeploymentSpec, DEPLOYMENT_SCHEMA_VERSION, {}),
+    ModelPassport: _ContractSpec(ModelPassport, PASSPORT_SCHEMA_VERSION, {}),
 }
 
 

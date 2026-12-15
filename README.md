@@ -31,8 +31,9 @@ uv run edgeforge --version
 
 The formats that tie EdgeForge together live in `src/edgeforge/contracts/` as Pydantic
 models. So far: the benchmark manifest (how a measurement is taken), the benchmark
-result (what it produced) and the deployment spec (the YAML a user writes to say what a
-deployment must achieve). Their JSON Schemas are generated into [`schemas/`](schemas/);
+result (what it produced), the deployment spec (the YAML a user writes to say what a
+deployment must achieve) and the Model Passport (the generated record of a model, its
+licence, variants, accuracy and benchmarks). Their JSON Schemas are generated into [`schemas/`](schemas/);
 after changing a contract model, regenerate and commit them:
 
 ```sh
