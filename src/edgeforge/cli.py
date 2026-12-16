@@ -99,6 +99,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     bench_run.add_argument("--out", type=Path, default=None, help="Also write the result here.")
 
+    _add_models_commands(commands)
+
     db = commands.add_parser("db", help="Manage the job database.")
     db_commands = db.add_subparsers(dest="db_command", metavar="ACTION")
     db_upgrade = db_commands.add_parser("upgrade", help="Create or migrate the database schema.")
@@ -134,6 +136,24 @@ def build_parser() -> argparse.ArgumentParser:
     )
     agent_run.add_argument("--once", action="store_true", help="Exit after one job.")
     return parser
+
+
+def _add_models_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    models = commands.add_parser("models", help="List, download and check the curated models.")
+    models_commands = models.add_subparsers(dest="models_command", metavar="ACTION")
+    models_commands.add_parser("list", help="Print the curated models as a table.")
+    for name, text in (
+        ("fetch", "Download models into the cache, verified by size and SHA-256."),
+        ("check", "Download if needed, then check each file's inputs and outputs."),
+    ):
+        action = models_commands.add_parser(name, help=text, description=text)
+        action.add_argument("ids", nargs="*", metavar="ID", help="Model ids (default: all).")
+        action.add_argument(
+            "--cache-dir",
+            type=Path,
+            default=None,
+            help="Model cache directory (default: EDGEFORGE_CACHE_DIR or the per-user cache).",
+        )
 
 
 def _add_db_argument(parser: argparse.ArgumentParser) -> None:
@@ -292,6 +312,65 @@ def _device_discover(home: Path | None, *, bench: bool) -> int:
     return 0
 
 
+def _models_list() -> int:
+    from edgeforge.zoo import load_registry  # noqa: PLC0415
+
+    registry = load_registry()
+    rows = [("ID", "FAMILY", "INPUT", "LICENCE", "SIZE MB", "REPORTED mAP")]
+    for model in registry.models:
+        pre = model.image_input.preprocessing
+        reported = model.reported_accuracy
+        rows.append(
+            (
+                model.id,
+                model.family,
+                f"{pre.resize_width}x{pre.resize_height}",
+                model.licence.spdx_id,
+                f"{model.size_bytes / 1e6:.1f}",
+                "-" if reported is None else f"{reported.value * 100:.1f}",
+            )
+        )
+    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
+    for row in rows:
+        print(
+            "  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip()
+        )
+    return 0
+
+
+def _models_fetch(ids: Sequence[str], cache_dir: Path | None, *, check: bool) -> int:
+    from edgeforge.zoo import (  # noqa: PLC0415
+        DownloadError,
+        IntegrityError,
+        IoContractError,
+        check_io_contract,
+        default_cache_dir,
+        fetch_model,
+        load_registry,
+    )
+
+    registry = load_registry()
+    unknown = [i for i in ids if registry.model(i) is None]
+    if unknown:
+        known = ", ".join(m.id for m in registry.models)
+        print(f"error: unknown model(s) {', '.join(unknown)}; known: {known}", file=sys.stderr)
+        return 1
+    chosen = [m for m in registry.models if not ids or m.id in ids]
+    directory = cache_dir or default_cache_dir()
+    failed = 0
+    for model in chosen:
+        try:
+            path = fetch_model(model, directory)
+            if check:
+                check_io_contract(model, path)
+        except (DownloadError, IntegrityError, IoContractError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            failed += 1
+            continue
+        print(f"{model.id}: {'ok' if check else 'cached'} {path}")
+    return 1 if failed else 0
+
+
 def _schemas_export(directory: Path, *, check: bool) -> int:
     # Imported here so `edgeforge --version` does not pay for importing Pydantic.
     from edgeforge.contracts.schema import stale_schema_files, write_schema_files  # noqa: PLC0415
@@ -318,6 +397,9 @@ _ACTIONS: dict[tuple[str, str], Callable[[argparse.Namespace], int]] = {
     ("bench", "run"): lambda a: _bench_run(
         a.manifest, a.model, timeout=a.timeout, memory_mb=a.memory_mb, out=a.out
     ),
+    ("models", "list"): lambda _a: _models_list(),
+    ("models", "fetch"): lambda a: _models_fetch(a.ids, a.cache_dir, check=False),
+    ("models", "check"): lambda a: _models_fetch(a.ids, a.cache_dir, check=True),
     ("db", "upgrade"): lambda a: _db_upgrade(a.db),
     ("jobs", "submit"): _jobs_submit,
     ("jobs", "show"): lambda a: _jobs_show(a.db, a.job_id),

@@ -48,6 +48,7 @@ from edgeforge.contracts.benchmark import (
 from edgeforge.contracts.deployment import DEPLOYMENT_SCHEMA_VERSION, DeploymentSpec
 from edgeforge.contracts.passport import PASSPORT_SCHEMA_VERSION, ModelPassport
 from edgeforge.contracts.research import SPLIT_REGISTRY_SCHEMA_VERSION, SplitRegistry
+from edgeforge.contracts.zoo import MODEL_REGISTRY_SCHEMA_VERSION, ModelRegistry
 
 MAX_DOCUMENT_BYTES: Final = 1024 * 1024
 """Contract documents are small; anything bigger than 1 MiB is not one."""
@@ -197,6 +198,7 @@ _CONTRACTS: Final[dict[type[BaseModel], _ContractSpec]] = {
     DeploymentSpec: _ContractSpec(DeploymentSpec, DEPLOYMENT_SCHEMA_VERSION, {}),
     ModelPassport: _ContractSpec(ModelPassport, PASSPORT_SCHEMA_VERSION, {}),
     SplitRegistry: _ContractSpec(SplitRegistry, SPLIT_REGISTRY_SCHEMA_VERSION, {}),
+    ModelRegistry: _ContractSpec(ModelRegistry, MODEL_REGISTRY_SCHEMA_VERSION, {}),
     **{
         message: _ContractSpec(message, AGENT_PROTOCOL_VERSION, {})
         for message in (

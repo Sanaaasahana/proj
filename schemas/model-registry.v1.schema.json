@@ -1,0 +1,609 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:edgeforge:schema:model-registry.v1.schema.json",
+  "$defs": {
+    "DetectionOutput": {
+      "additionalProperties": false,
+      "description": "How to read detections out of the model's output tensor.",
+      "properties": {
+        "tensor": {
+          "description": "Name of the output tensor holding predictions.",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Tensor",
+          "type": "string"
+        },
+        "decoder": {
+          "discriminator": {
+            "mapping": {
+              "nanodet_plus": "#/$defs/NanoDetPlusDecoder",
+              "yolox": "#/$defs/YoloxDecoder"
+            },
+            "propertyName": "kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/YoloxDecoder"
+            },
+            {
+              "$ref": "#/$defs/NanoDetPlusDecoder"
+            }
+          ],
+          "title": "Decoder"
+        },
+        "labels": {
+          "description": "Label set (from the registry) the classes index.",
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+          "title": "Labels",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tensor",
+        "decoder",
+        "labels"
+      ],
+      "title": "DetectionOutput",
+      "type": "object"
+    },
+    "ImageInput": {
+      "additionalProperties": false,
+      "description": "How to turn one image into the model's input tensor.",
+      "properties": {
+        "tensor": {
+          "description": "Name of the input tensor that takes the image.",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Tensor",
+          "type": "string"
+        },
+        "preprocessing": {
+          "$ref": "#/$defs/Preprocessing"
+        },
+        "interpolation": {
+          "$ref": "#/$defs/Interpolation"
+        },
+        "letterbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Letterbox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Required when preprocessing.resize_mode is letterbox."
+        }
+      },
+      "required": [
+        "tensor",
+        "preprocessing",
+        "interpolation"
+      ],
+      "title": "ImageInput",
+      "type": "object"
+    },
+    "Interpolation": {
+      "description": "Resampling used when resizing the image.",
+      "enum": [
+        "bilinear",
+        "nearest"
+      ],
+      "title": "Interpolation",
+      "type": "string"
+    },
+    "LabelSet": {
+      "additionalProperties": false,
+      "description": "Class names in the order of the model's class scores.",
+      "properties": {
+        "id": {
+          "description": "Lower-case identifier: letters, digits, '_', '.', '-'; at most 64.",
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "names": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Names",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "names"
+      ],
+      "title": "LabelSet",
+      "type": "object"
+    },
+    "Letterbox": {
+      "additionalProperties": false,
+      "description": "How a letterboxed image is padded: the fill value and where the image sits.",
+      "properties": {
+        "pad_value": {
+          "maximum": 255,
+          "minimum": 0,
+          "title": "Pad Value",
+          "type": "integer"
+        },
+        "anchor": {
+          "$ref": "#/$defs/LetterboxAnchor"
+        }
+      },
+      "required": [
+        "pad_value",
+        "anchor"
+      ],
+      "title": "Letterbox",
+      "type": "object"
+    },
+    "LetterboxAnchor": {
+      "description": "Where the resized image sits inside the padded input.",
+      "enum": [
+        "top_left",
+        "center"
+      ],
+      "title": "LetterboxAnchor",
+      "type": "string"
+    },
+    "ModelEntry": {
+      "additionalProperties": false,
+      "description": "One curated pretrained model.",
+      "properties": {
+        "id": {
+          "description": "Lower-case identifier: letters, digits, '_', '.', '-'; at most 64.",
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "family": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Family",
+          "type": "string"
+        },
+        "task": {
+          "$ref": "#/$defs/Task"
+        },
+        "homepage": {
+          "format": "uri",
+          "minLength": 1,
+          "title": "Homepage",
+          "type": "string"
+        },
+        "download_url": {
+          "description": "HTTPS URL of the exact ONNX file.",
+          "format": "uri",
+          "minLength": 1,
+          "title": "Download Url",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "Lower-case hex SHA-256 digest with a 'sha256:' prefix.",
+          "examples": [
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "size_bytes": {
+          "minimum": 1,
+          "title": "Size Bytes",
+          "type": "integer"
+        },
+        "licence": {
+          "$ref": "#/$defs/ModelLicence"
+        },
+        "training_data": {
+          "description": "Dataset the weights were trained on.",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Training Data",
+          "type": "string"
+        },
+        "parameter_count": {
+          "minimum": 1,
+          "title": "Parameter Count",
+          "type": "integer"
+        },
+        "inputs": {
+          "items": {
+            "$ref": "#/$defs/TensorSpec"
+          },
+          "minItems": 1,
+          "title": "Inputs",
+          "type": "array"
+        },
+        "outputs": {
+          "items": {
+            "$ref": "#/$defs/TensorSpec"
+          },
+          "minItems": 1,
+          "title": "Outputs",
+          "type": "array"
+        },
+        "image_input": {
+          "$ref": "#/$defs/ImageInput"
+        },
+        "detection_output": {
+          "$ref": "#/$defs/DetectionOutput"
+        },
+        "reported_accuracy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReportedAccuracy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "notes": {
+          "default": [],
+          "items": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "family",
+        "task",
+        "homepage",
+        "download_url",
+        "sha256",
+        "size_bytes",
+        "licence",
+        "training_data",
+        "parameter_count",
+        "inputs",
+        "outputs",
+        "image_input",
+        "detection_output"
+      ],
+      "title": "ModelEntry",
+      "type": "object"
+    },
+    "ModelLicence": {
+      "additionalProperties": false,
+      "description": "Licence of the code and of the weights, and whether EdgeForge may hand them out.",
+      "properties": {
+        "spdx_id": {
+          "description": "SPDX licence identifier such as 'Apache-2.0', 'LicenseRef-<name>' for a licence without one, or 'NOASSERTION' when the licence is unknown.",
+          "maxLength": 64,
+          "pattern": "^(NOASSERTION|LicenseRef-[A-Za-z0-9.-]+|[A-Za-z0-9][A-Za-z0-9.+-]*)$",
+          "title": "Spdx Id",
+          "type": "string"
+        },
+        "url": {
+          "description": "The licence text upstream.",
+          "format": "uri",
+          "minLength": 1,
+          "title": "Url",
+          "type": "string"
+        },
+        "weights_licence_basis": {
+          "description": "Why the weights are covered by that licence (where upstream says so).",
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Weights Licence Basis",
+          "type": "string"
+        },
+        "redistribution_allowed": {
+          "title": "Redistribution Allowed",
+          "type": "boolean"
+        },
+        "conditions": {
+          "default": [],
+          "description": "What redistribution requires, e.g. shipping the licence text.",
+          "items": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Conditions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "spdx_id",
+        "url",
+        "weights_licence_basis",
+        "redistribution_allowed"
+      ],
+      "title": "ModelLicence",
+      "type": "object"
+    },
+    "NanoDetPlusDecoder": {
+      "additionalProperties": false,
+      "description": "NanoDet-Plus GFL head as exported by NanoDet's ``export_onnx.py``.\n\nThe output is ``[1, anchors, classes + 4 * (reg_max + 1)]``: sigmoid class scores,\nthen for each box side a distribution over ``0..reg_max`` (logits; softmax, then\nexpectation, times the stride gives the distance from the anchor point). Anchor\npoints sit at ``(x * stride, y * stride)`` on grids of ``ceil(size / stride)``.",
+      "properties": {
+        "kind": {
+          "const": "nanodet_plus",
+          "title": "Kind",
+          "type": "string"
+        },
+        "strides": {
+          "items": {
+            "maximum": 1024,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "minItems": 1,
+          "title": "Strides",
+          "type": "array"
+        },
+        "reg_max": {
+          "maximum": 64,
+          "minimum": 1,
+          "title": "Reg Max",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "strides",
+        "reg_max"
+      ],
+      "title": "NanoDetPlusDecoder",
+      "type": "object"
+    },
+    "Preprocessing": {
+      "additionalProperties": false,
+      "description": "How to turn an image into the model's input tensor.\n\nPixel values are transformed as ``(pixel * scale - mean) / std`` per channel.",
+      "properties": {
+        "layout": {
+          "enum": [
+            "NCHW",
+            "NHWC"
+          ],
+          "title": "Layout",
+          "type": "string"
+        },
+        "color_order": {
+          "enum": [
+            "RGB",
+            "BGR",
+            "GRAY"
+          ],
+          "title": "Color Order",
+          "type": "string"
+        },
+        "resize_width": {
+          "minimum": 1,
+          "title": "Resize Width",
+          "type": "integer"
+        },
+        "resize_height": {
+          "minimum": 1,
+          "title": "Resize Height",
+          "type": "integer"
+        },
+        "resize_mode": {
+          "$ref": "#/$defs/ResizeMode"
+        },
+        "scale": {
+          "description": "Multiplier applied first, e.g. 1/255.",
+          "exclusiveMinimum": 0,
+          "title": "Scale",
+          "type": "number"
+        },
+        "mean": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Mean",
+          "type": "array"
+        },
+        "std": {
+          "items": {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "title": "Std",
+          "type": "array"
+        }
+      },
+      "required": [
+        "layout",
+        "color_order",
+        "resize_width",
+        "resize_height",
+        "resize_mode",
+        "scale",
+        "mean",
+        "std"
+      ],
+      "title": "Preprocessing",
+      "type": "object"
+    },
+    "ReportedAccuracy": {
+      "additionalProperties": false,
+      "description": "Accuracy upstream reports, to compare our own evaluation against.",
+      "properties": {
+        "metric": {
+          "const": "coco_map50_95",
+          "title": "Metric",
+          "type": "string"
+        },
+        "value": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Value",
+          "type": "number"
+        },
+        "dataset": {
+          "description": "e.g. 'COCO val2017'.",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Dataset",
+          "type": "string"
+        },
+        "source": {
+          "format": "uri",
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "metric",
+        "value",
+        "dataset",
+        "source"
+      ],
+      "title": "ReportedAccuracy",
+      "type": "object"
+    },
+    "ResizeMode": {
+      "description": "How an image is fitted to the model's input size.",
+      "enum": [
+        "letterbox",
+        "stretch",
+        "center_crop"
+      ],
+      "title": "ResizeMode",
+      "type": "string"
+    },
+    "Task": {
+      "description": "Vision tasks supported in v1.",
+      "enum": [
+        "image_classification",
+        "object_detection"
+      ],
+      "title": "Task",
+      "type": "string"
+    },
+    "TensorSpec": {
+      "additionalProperties": false,
+      "description": "One model input or output.",
+      "properties": {
+        "name": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "dtype": {
+          "$ref": "#/$defs/TensorType"
+        },
+        "shape": {
+          "description": "Dimensions; a name such as 'batch' marks a dynamic dimension.",
+          "items": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+                "type": "string"
+              }
+            ]
+          },
+          "title": "Shape",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "dtype",
+        "shape"
+      ],
+      "title": "TensorSpec",
+      "type": "object"
+    },
+    "TensorType": {
+      "description": "Element types of model inputs and outputs.",
+      "enum": [
+        "float32",
+        "float16",
+        "bfloat16",
+        "int64",
+        "int32",
+        "int8",
+        "uint8",
+        "bool"
+      ],
+      "title": "TensorType",
+      "type": "string"
+    },
+    "YoloxDecoder": {
+      "additionalProperties": false,
+      "description": "YOLOX head exported without in-graph decoding.\n\nThe output is ``[1, anchors, 5 + classes]``: per grid cell, box offsets\n``(dx, dy, log w, log h)`` in stride units, then objectness and class scores that\nare already sigmoid-activated. Centre = ``(grid + d) * stride``; size =\n``exp(log) * stride``; score = objectness x class score.",
+      "properties": {
+        "kind": {
+          "const": "yolox",
+          "title": "Kind",
+          "type": "string"
+        },
+        "strides": {
+          "items": {
+            "maximum": 1024,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "minItems": 1,
+          "title": "Strides",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "strides"
+      ],
+      "title": "YoloxDecoder",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The curated model list shipped with EdgeForge.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "label_sets": {
+      "items": {
+        "$ref": "#/$defs/LabelSet"
+      },
+      "minItems": 1,
+      "title": "Label Sets",
+      "type": "array"
+    },
+    "models": {
+      "items": {
+        "$ref": "#/$defs/ModelEntry"
+      },
+      "minItems": 1,
+      "title": "Models",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "label_sets",
+    "models"
+  ],
+  "title": "ModelRegistry",
+  "type": "object"
+}

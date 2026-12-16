@@ -42,3 +42,4 @@ was decided, why, and what would make us revisit it.
 | [0022](0022-onnxruntime-cpu-benchmark-runner.md) | ONNX Runtime CPU benchmark runner | Accepted |
 | [0023](0023-thermal-sampling-and-background-load.md) | Thermal sampling, throttling detection and background CPU load | Accepted |
 | [0024](0024-agent-v0-local-control-plane.md) | Agent v0 with a local database control plane | Accepted |
+| [0025](0025-curated-model-registry.md) | Curated model registry pinned by hash, permissive licences only | Accepted |
