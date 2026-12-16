@@ -79,6 +79,12 @@ class Backend(Protocol):
     """Pre-quantized ONNX formats the runtime executes as they are, e.g. ``{"qdq"}``
     (QuantizeLinear/DequantizeLinear pairs from post-training quantization)."""
 
+    converts_on_load: bool
+    """True when a benchmark repeat runs an FP32 file at any offered precision by
+    converting it while loading (OpenVINO's precision hint, TensorRT's FP16 mode).
+    False when the runtime runs the file as stored, so a benchmark at FP16 needs a
+    file stored in FP16 (made by :meth:`compile` or ``edgeforge quantize``)."""
+
     def version(self) -> str | None:
         """Installed runtime version, or None when it is not installed."""
         ...

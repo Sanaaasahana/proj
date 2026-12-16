@@ -209,12 +209,20 @@ def check_model(
         summary = inspect_model(model_path, limits)
     except InspectionError as exc:
         raise UnsupportedManifestError(str(exc)) from exc
+    numerics = summary.numerics
+    precision = manifest.model.precision
     try:
-        check_precision(
-            backend, manifest.runtime.device, manifest.model.precision, summary.numerics
-        )
+        check_precision(backend, manifest.runtime.device, precision, numerics)
     except UnsupportedError as exc:
         raise UnsupportedManifestError(str(exc)) from exc
+    stored_only = numerics.quantization is None and not backend.converts_on_load
+    if stored_only and numerics.weights is not precision:
+        msg = (
+            f"{backend.name} runs the file as stored, and it stores "
+            f"{numerics.weights.value}; make a {precision.value} file first "
+            f"(edgeforge quantize --precision {precision.value})"
+        )
+        raise UnsupportedManifestError(msg)
 
 
 def run_benchmark(

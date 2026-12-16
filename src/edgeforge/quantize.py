@@ -286,13 +286,25 @@ def quantize_task(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _to_fp16(source: Path, out: Path) -> dict[str, np.ndarray[Any, Any]] | None:
+    convert_to_fp16(source, out)
+    return None
+
+
+def convert_to_fp16(source: Path, out: Path, metadata_props: dict[str, str] | None = None) -> None:
+    """Write ``source`` with FP16 weights and arithmetic, float32 inputs and outputs.
+
+    In this process: for trusted files (the quantize child, or an adapter's compile).
+    """
     import onnx  # noqa: PLC0415
     from onnxruntime.transformers.float16 import convert_float_to_float16  # noqa: PLC0415
 
     model = _without_initializer_inputs(onnx.load(str(source)))
     half = convert_float_to_float16(model, keep_io_types=True)
+    for key, value in (metadata_props or {}).items():
+        onnx.helper.set_model_props(
+            half, {**{p.key: p.value for p in half.metadata_props}, key: value}
+        )
     onnx.save(half, str(out))
-    return None
 
 
 def _to_int8(

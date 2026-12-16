@@ -166,11 +166,13 @@ def test_report_on_this_machine(tmp_path: Path) -> None:
         which=lambda name: None,
     )
     names = [c.name for c in report.checks]
-    assert names[:6] == [
+    assert names[:8] == [
         "python",
         "architecture",
         "onnxruntime",
         "openvino CPU",
+        "onnxruntime-cuda",
+        "onnxruntime-tensorrt",
         "accuracy evaluation",
         "thermal sensors",
     ]
