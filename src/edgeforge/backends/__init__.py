@@ -18,10 +18,15 @@ from edgeforge.backends.base import (
     BackendError,
     BackendNotInstalledError,
     ModelIO,
+    Numerics,
     TensorInfo,
     UnsupportedError,
+    check_precision,
+    file_numerics,
     normalize_device,
+    quantization_format,
     require_device,
+    weight_precision,
 )
 
 ENTRY_POINT_GROUP: Final = "edgeforge.backends"
@@ -92,12 +97,17 @@ __all__ = [
     "BackendError",
     "BackendNotInstalledError",
     "ModelIO",
+    "Numerics",
     "TensorInfo",
     "UnknownBackendError",
     "UnsupportedError",
     "backend_names",
+    "check_precision",
+    "file_numerics",
     "get_backend",
     "installed_backends",
     "normalize_device",
+    "quantization_format",
     "require_device",
+    "weight_precision",
 ]

@@ -64,6 +64,7 @@ def _load_fixture(path: Path) -> object:
         ("model-io-contract.yaml", "model-io-contract.v1.schema.json"),
         ("hardware-status.json", "hardware-status.v1.schema.json"),
         ("calibration-set.yaml", "calibration-set.v1.schema.json"),
+        ("quantization-record.yaml", "quantization-record.v1.schema.json"),
     ],
 )
 def test_fixtures_validate_against_committed_schema(fixture: str, schema_file: str) -> None:

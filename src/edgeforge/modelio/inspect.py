@@ -25,7 +25,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from edgeforge.backends.base import TensorInfo
+from edgeforge.backends.base import Numerics, TensorInfo, quantization_format, weight_precision
 from edgeforge.paths import UnsafePathError, resolve_inside
 from edgeforge.runner import Limits, RunStatus, TaskSpec, run_task
 
@@ -69,6 +69,14 @@ class OnnxSummary:
     """Node count per operator, keyed ``op_type`` (standard domain) or ``domain::op_type``,
     across the main graph, subgraphs and functions."""
 
+    weight_elements: dict[str, int]
+    """Stored tensor elements (initializers and constants) per NumPy type name."""
+
+    @property
+    def numerics(self) -> Numerics:
+        """How the model stores its numbers: quantization format and weight type (ADR 0034)."""
+        return Numerics(quantization_format(self.operators), weight_precision(self.weight_elements))
+
     def to_json(self) -> dict[str, Any]:
         """Plain JSON-ready dict."""
         return asdict(self)
@@ -91,6 +99,7 @@ class OnnxSummary:
             external_files=tuple(ExternalFile(**item) for item in data["external_files"]),
             nonstandard_domains=tuple(data["nonstandard_domains"]),
             operators={str(k): int(v) for k, v in data["operators"].items()},
+            weight_elements={str(k): int(v) for k, v in data["weight_elements"].items()},
         )
 
 
@@ -165,6 +174,7 @@ def inspect_in_process(model_path: Path) -> OnnxSummary:
         ),
         nonstandard_domains=tuple(sorted(domains & RUNTIME_DOMAINS)),
         operators=_operators(model),
+        weight_elements=_weight_elements(model),
     )
 
 
@@ -183,7 +193,8 @@ def _node_subgraphs(node: Any) -> Iterator[Any]:  # noqa: ANN401
             yield from _graphs(sub)
 
 
-def _all_graphs(model: Any) -> Iterator[Any]:  # noqa: ANN401
+def all_graphs(model: Any) -> Iterator[Any]:  # noqa: ANN401
+    """The main graph, training graphs, and every subgraph inside them."""
     yield from _graphs(model.graph)
     for info in model.training_info:
         yield from _graphs(info.initialization)
@@ -205,7 +216,7 @@ def _node_tensors(node: Any) -> Iterator[Any]:  # noqa: ANN401
 
 def _all_tensors(model: Any) -> Iterator[Any]:  # noqa: ANN401
     """Every TensorProto the model holds, wherever it is."""
-    for graph in _all_graphs(model):
+    for graph in all_graphs(model):
         yield from graph.initializer
         for sparse in graph.sparse_initializer:
             yield sparse.values
@@ -225,7 +236,7 @@ def _all_tensors(model: Any) -> Iterator[Any]:  # noqa: ANN401
 def _domains(model: Any) -> set[str]:  # noqa: ANN401
     found = {o.domain for o in model.opset_import}
     local = {f.domain for f in model.functions}
-    for graph in _all_graphs(model):
+    for graph in all_graphs(model):
         found.update(n.domain for n in graph.node)
     for function in model.functions:
         found.update(n.domain for n in function.node)
@@ -235,7 +246,7 @@ def _domains(model: Any) -> set[str]:  # noqa: ANN401
 def _operators(model: Any) -> dict[str, int]:  # noqa: ANN401
     local = {(f.domain, f.name) for f in model.functions}
     counts: dict[str, int] = {}
-    nodes = [n for g in _all_graphs(model) for n in g.node]
+    nodes = [n for g in all_graphs(model) for n in g.node]
     nodes += [n for f in model.functions for n in f.node]
     for node in nodes:
         if (node.domain, node.op_type) in local:
@@ -243,6 +254,25 @@ def _operators(model: Any) -> dict[str, int]:  # noqa: ANN401
         domain = "" if node.domain in {"", "ai.onnx"} else node.domain
         key = node.op_type if not domain else f"{domain}::{node.op_type}"
         counts[key] = counts.get(key, 0) + 1
+    return dict(sorted(counts.items()))
+
+
+_TYPE_NAMES: Final = {
+    "FLOAT": "float32",
+    "FLOAT16": "float16",
+    "BFLOAT16": "bfloat16",
+    "DOUBLE": "float64",
+}
+
+
+def _weight_elements(model: Any) -> dict[str, int]:  # noqa: ANN401
+    import onnx  # noqa: PLC0415
+
+    counts: dict[str, int] = {}
+    for tensor in _all_tensors(model):
+        raw = onnx.TensorProto.DataType.Name(tensor.data_type)
+        name = _TYPE_NAMES.get(raw, raw.lower())
+        counts[name] = counts.get(name, 0) + math.prod(int(d) for d in tensor.dims)
     return dict(sorted(counts.items()))
 
 

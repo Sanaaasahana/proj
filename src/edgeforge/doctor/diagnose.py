@@ -27,7 +27,13 @@ from pathlib import Path
 from typing import Any, Final
 
 from edgeforge.backends import BackendError, UnknownBackendError, get_backend
-from edgeforge.backends.base import Backend, normalize_device
+from edgeforge.backends.base import (
+    Backend,
+    Numerics,
+    UnsupportedError,
+    check_precision,
+    normalize_device,
+)
 from edgeforge.contracts.benchmark import Precision
 from edgeforge.contracts.hardware import HardwareStatus, HardwareStatusReport
 from edgeforge.modelio.inspect import DEFAULT_LIMITS as INSPECT_LIMITS
@@ -222,7 +228,9 @@ def diagnose(
         )
         return done()
 
-    backend = _backend_findings(backend_name, wanted, precision, status, findings)
+    backend = _backend_findings(
+        backend_name, wanted, precision, status, findings, numerics=summary.numerics
+    )
     findings.extend(_static_findings(summary, backend_name, wanted, model_path, ram_bytes))
     if backend is None or any(f.severity is Severity.ERROR for f in findings) or not trial:
         if not trial and not any(f.severity is Severity.ERROR for f in findings):
@@ -248,6 +256,8 @@ def _backend_findings(
     precision: Precision,
     status: HardwareStatusReport | None,
     findings: list[Finding],
+    *,
+    numerics: Numerics,
 ) -> Backend | None:
     try:
         backend = get_backend(name)
@@ -279,22 +289,39 @@ def _backend_findings(
             )
         )
         return None
-    offered = backend.precisions(device)
-    if precision not in offered:
-        shown = ", ".join(sorted(p.value for p in offered))
-        fix = f"use one of: {shown}"
-        if precision is Precision.INT8:
-            fix += "; INT8 needs a quantized model (post-training quantization)"
+    try:
+        check_precision(backend, device, precision, numerics)
+    except UnsupportedError as exc:
         findings.append(
             Finding(
                 "precision_unsupported",
                 Severity.ERROR,
-                f"{name} on {device} does not offer {precision.value}",
-                fix,
+                str(exc),
+                _precision_fix(backend, device, precision, numerics),
             )
         )
     findings.extend(_status_findings(name, device, version, status))
     return backend
+
+
+def _precision_fix(backend: Backend, device: str, precision: Precision, numerics: Numerics) -> str:
+    if numerics.quantization is not None:
+        if precision is not Precision.INT8:
+            return "diagnose it at int8, or use the float model it was quantized from"
+        return "pick a backend that runs it, or quantize the float model to QDQ"
+    stored = numerics.weights
+    if stored is not Precision.FP32 and precision is not stored:
+        return f"diagnose it at {stored.value}, or use the FP32 model it was converted from"
+    shown = ", ".join(sorted(p.value for p in backend.precisions(device))) or "none"
+    fix = f"use one of: {shown}"
+    if precision is Precision.INT8:
+        if backend.quantized_formats:
+            fix += "; or quantize the model to INT8 first (`edgeforge quantize`)"
+        else:
+            fix += f"; {backend.name} runs no quantized models"
+    elif stored is not Precision.FP32:
+        fix = f"{backend.name} on {device} cannot run {stored.value} models; pick another backend"
+    return fix
 
 
 def _status_findings(

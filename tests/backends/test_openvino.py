@@ -12,7 +12,7 @@ import pytest
 
 from edgeforge.backends import UnsupportedError, get_backend
 from edgeforge.backends.base import BackendError
-from edgeforge.backends.conformance import AFFINE_ONNX
+from edgeforge.backends.conformance import AFFINE_ONNX, QDQ_AFFINE_ONNX
 from edgeforge.backends.openvino import OpenVinoBackend
 from edgeforge.benchmark.run import UnsupportedManifestError, check_supported, run_benchmark
 from edgeforge.contracts.benchmark import Precision, ResultKind
@@ -106,9 +106,9 @@ def test_compiled_ir_records_and_runs_at_its_precision(
     assert outputs["y"].shape == (2, 3)
 
 
-def test_int8_is_not_offered_until_quantization_exists(tmp_path: Path) -> None:
+def test_int8_needs_a_quantized_model(tmp_path: Path) -> None:
     assert Precision.INT8 not in BACKEND.precisions("CPU")
-    with pytest.raises(UnsupportedError, match="does not offer int8"):
+    with pytest.raises(UnsupportedError, match="quantized first"):
         BACKEND.compile(_affine(tmp_path), "CPU", Precision.INT8, tmp_path)
     model = relu_model(tmp_path / "m.onnx")
     manifest = manifest_for(
@@ -116,8 +116,29 @@ def test_int8_is_not_offered_until_quantization_exists(tmp_path: Path) -> None:
         runtime={"backend": "openvino", "version": VERSION, "threads": 1},
         model_fields={"precision": "int8"},
     )
-    with pytest.raises(UnsupportedManifestError, match="cannot run precision int8"):
-        check_supported(manifest)
+    check_supported(manifest)  # some model could run as INT8; this one cannot
+    with pytest.raises(UnsupportedManifestError, match="quantized first"):
+        run_benchmark(manifest, model, LIMITS)
+
+
+def test_quantized_model_benchmarks_as_int8_only(tmp_path: Path) -> None:
+    model = tmp_path / "qdq.onnx"
+    model.write_bytes(QDQ_AFFINE_ONNX)
+    runtime = {"backend": "openvino", "version": VERSION, "threads": 1}
+    shapes = {"x": [2, 4]}
+    manifest = manifest_for(
+        model, runtime=runtime, model_fields={"precision": "int8"}, input_shapes=shapes
+    )
+    assert run_benchmark(manifest, model, LIMITS).kind is ResultKind.MEASURED
+    as_fp32 = manifest_for(model, runtime=runtime, input_shapes=shapes)
+    with pytest.raises(UnsupportedManifestError, match="already quantized"):
+        run_benchmark(as_fp32, model, LIMITS)
+    compiled = BACKEND.compile(model, "CPU", Precision.INT8, tmp_path)
+    assert compiled.name == "qdq.int8.xml"
+    assert BACKEND.infer(compiled, "CPU", {"x": np.ones((2, 4), dtype=np.float32)})["y"].shape == (
+        2,
+        3,
+    )
 
 
 def test_unknown_recorded_precision_is_refused(tmp_path: Path) -> None:

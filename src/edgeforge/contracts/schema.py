@@ -36,6 +36,7 @@ from edgeforge.contracts.deployment import DeploymentSpec
 from edgeforge.contracts.hardware import HardwareStatusReport
 from edgeforge.contracts.model_io import ModelIOContract
 from edgeforge.contracts.passport import ModelPassport
+from edgeforge.contracts.quantization import QuantizationRecord
 from edgeforge.contracts.research import SplitRegistry
 from edgeforge.contracts.zoo import ModelRegistry
 
@@ -53,6 +54,7 @@ CONTRACT_SCHEMAS: Final[dict[str, type[BaseModel]]] = {
     "model-io-contract.v1.schema.json": ModelIOContract,
     "hardware-status.v1.schema.json": HardwareStatusReport,
     "calibration-set.v1.schema.json": CalibrationSet,
+    "quantization-record.v1.schema.json": QuantizationRecord,
     "agent-registration.v1.schema.json": AgentRegistration,
     "agent-registration-accepted.v1.schema.json": RegistrationAccepted,
     "agent-job-assignment.v2.schema.json": JobAssignment,

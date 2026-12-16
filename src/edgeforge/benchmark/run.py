@@ -41,7 +41,14 @@ from typing import Any, Final
 
 import numpy as np
 
-from edgeforge.backends import Backend, BackendError, get_backend, normalize_device
+from edgeforge.backends import (
+    Backend,
+    BackendError,
+    UnsupportedError,
+    check_precision,
+    get_backend,
+    normalize_device,
+)
 from edgeforge.benchmark.background import CpuLoad
 from edgeforge.benchmark.thermal import (
     Missing,
@@ -60,10 +67,13 @@ from edgeforge.contracts.benchmark import (
     MetricOutcome,
     MetricValue,
     NotMeasured,
+    Precision,
     ResultKind,
     check_result_matches_manifest,
 )
 from edgeforge.contracts.research import hash_file
+from edgeforge.modelio.inspect import DEFAULT_LIMITS as INSPECT_LIMITS
+from edgeforge.modelio.inspect import InspectionError, inspect_model
 from edgeforge.runner import Limits, RunOutcome, TaskSpec, run_task
 
 MIB: Final = 1024 * 1024
@@ -148,7 +158,7 @@ def check_supported(manifest: BenchmarkManifest, backend: Backend | None = None)
         if device not in backend.devices():
             available = ", ".join(backend.devices()) or "none"
             problems.append(f"device {runtime.device!r} is not available (available: {available})")
-        elif manifest.model.precision not in backend.precisions(device):
+        elif not _may_run(backend, device, manifest.model.precision):
             problems.append(
                 f"{backend.name} on {device} cannot run precision {manifest.model.precision.value}"
             )
@@ -167,6 +177,44 @@ def check_supported(manifest: BenchmarkManifest, backend: Backend | None = None)
 
 
 Runner = Callable[[TaskSpec, Limits], RunOutcome]
+
+
+def _may_run(backend: Backend, device: str, precision: Precision) -> bool:
+    """Whether some model could run at ``precision``: converted to it, or quantized to it.
+
+    Which of the two applies depends on the file, checked by :func:`check_model`.
+    """
+    if precision in backend.precisions(device):
+        return True
+    return precision is Precision.INT8 and bool(backend.quantized_formats)
+
+
+def check_model(
+    manifest: BenchmarkManifest,
+    model_path: Path,
+    backend: Backend,
+    limits: Limits = INSPECT_LIMITS,
+) -> None:
+    """:class:`UnsupportedManifestError` unless the file can run at the manifest's precision.
+
+    ONNX files are inspected in a child process (ADR 0030) before any runtime opens
+    them. A model already reduced (quantized, or stored in FP16) runs only at that
+    precision, and INT8 needs a model quantized in a format the backend runs (ADR 0034).
+    Other files (an OpenVINO IR) carry their precision themselves and are checked by
+    the adapter.
+    """
+    if model_path.suffix.lower() != ".onnx":
+        return
+    try:
+        summary = inspect_model(model_path, limits)
+    except InspectionError as exc:
+        raise UnsupportedManifestError(str(exc)) from exc
+    try:
+        check_precision(
+            backend, manifest.runtime.device, manifest.model.precision, summary.numerics
+        )
+    except UnsupportedError as exc:
+        raise UnsupportedManifestError(str(exc)) from exc
 
 
 def run_benchmark(
@@ -194,6 +242,7 @@ def run_benchmark(
     if actual != manifest.model.artifact:
         msg = f"{model_path} has hash {actual}, the manifest names {manifest.model.artifact}"
         raise ModelMismatchError(msg)
+    check_model(manifest, model_path, backend)
     protocol = manifest.protocol
     payload: dict[str, Any] = {
         "model_path": str(model_path.resolve()),

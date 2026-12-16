@@ -63,6 +63,32 @@ AFFINE_ONNX: Final = base64.b64decode(
     "PgAAAL8AAIA/WhMKAXgSDgoMCAESCAoCCAIKAggEYhMKAXkSDgoMCAESCAoCCAIKAggDYhcKBWxhYmVsEg4KDAgH"
     "EggKAggCCgIIAUIECgAQEQ=="
 )
+QDQ_AFFINE_ONNX: Final = base64.b64decode(
+    "CAgSFWVkZ2Vmb3JnZS1jb25mb3JtYW5jZRoAOugKCmUKC1dfcXVhbnRpemVkCgdXX3NjYWxlCgxXX3plcm9fcG9p"
+    "bnQSGVdfRGVxdWFudGl6ZUxpbmVhcl9PdXRwdXQaEldfRGVxdWFudGl6ZUxpbmVhciIQRGVxdWFudGl6ZUxpbmVh"
+    "cgplCgtiX3F1YW50aXplZAoHYl9zY2FsZQoMYl96ZXJvX3BvaW50EhliX0RlcXVhbnRpemVMaW5lYXJfT3V0cHV0"
+    "GhJiX0RlcXVhbnRpemVMaW5lYXIiEERlcXVhbnRpemVMaW5lYXIKVQoBeAoHeF9zY2FsZQoMeF96ZXJvX3BvaW50"
+    "Ehd4X1F1YW50aXplTGluZWFyX091dHB1dBoQeF9RdWFudGl6ZUxpbmVhciIOUXVhbnRpemVMaW5lYXIKcQoXeF9R"
+    "dWFudGl6ZUxpbmVhcl9PdXRwdXQKB3hfc2NhbGUKDHhfemVyb19wb2ludBIZeF9EZXF1YW50aXplTGluZWFyX091"
+    "dHB1dBoSeF9EZXF1YW50aXplTGluZWFyIhBEZXF1YW50aXplTGluZWFyCkIKGXhfRGVxdWFudGl6ZUxpbmVhcl9P"
+    "dXRwdXQKGVdfRGVxdWFudGl6ZUxpbmVhcl9PdXRwdXQSAnh3IgZNYXRNdWwKWgoCeHcKCHh3X3NjYWxlCg14d196"
+    "ZXJvX3BvaW50Ehh4d19RdWFudGl6ZUxpbmVhcl9PdXRwdXQaEXh3X1F1YW50aXplTGluZWFyIg5RdWFudGl6ZUxp"
+    "bmVhcgp2Chh4d19RdWFudGl6ZUxpbmVhcl9PdXRwdXQKCHh3X3NjYWxlCg14d196ZXJvX3BvaW50Ehp4d19EZXF1"
+    "YW50aXplTGluZWFyX091dHB1dBoTeHdfRGVxdWFudGl6ZUxpbmVhciIQRGVxdWFudGl6ZUxpbmVhcgpUChp4d19E"
+    "ZXF1YW50aXplTGluZWFyX091dHB1dAoZYl9EZXF1YW50aXplTGluZWFyX091dHB1dBIWeV9RdWFudGl6ZUxpbmVh"
+    "cl9JbnB1dCIDQWRkCmoKFnlfUXVhbnRpemVMaW5lYXJfSW5wdXQKB3lfc2NhbGUKDHlfemVyb19wb2ludBIXeV9R"
+    "dWFudGl6ZUxpbmVhcl9PdXRwdXQaEHlfUXVhbnRpemVMaW5lYXIiDlF1YW50aXplTGluZWFyClkKF3lfUXVhbnRp"
+    "emVMaW5lYXJfT3V0cHV0Cgd5X3NjYWxlCgx5X3plcm9fcG9pbnQSAXkaEnlfRGVxdWFudGl6ZUxpbmVhciIQRGVx"
+    "dWFudGl6ZUxpbmVhcgowCgF5EgVsYWJlbCIGQXJnTWF4KgsKBGF4aXMYAaABAioPCghrZWVwZGltcxgBoAECEgZh"
+    "ZmZpbmUqFBACKgKZAUIMeF96ZXJvX3BvaW50KhEQASIEXXUkPUIHeF9zY2FsZSoTEAMqAQBCDFdfemVyb19wb2lu"
+    "dCoREAEiBMZiMTxCB1dfc2NhbGUqIQgECAMQA0ILV19xdWFudGl6ZWRKDIGYr8bd9AwjOlFofyoVEAIqApQBQg14"
+    "d196ZXJvX3BvaW50KhIQASIEPdGXPUIIeHdfc2NhbGUqExACKgFVQgxiX3plcm9fcG9pbnQqERABIgTBwMA7Qgdi"
+    "X3NjYWxlKhYIAxACQgtiX3F1YW50aXplZEoDfwD/KhQQAioCjAFCDHlfemVyb19wb2ludCoREAEiBDfLkT1CB3lf"
+    "c2NhbGVaEwoBeBIOCgwIARIICgIIAgoCCARiEwoBeRIOCgwIARIICgIIAgoCCANiFwoFbGFiZWwSDgoMCAcSCAoC"
+    "CAIKAggBahQKAnh3Eg4KDAgBEggKAggCCgIIA0IECgAQEXIfCgpvbm54LmluZmVyEhFvbm54cnVudGltZS5xdWFu"
+    "dA=="
+)
+"""``affine`` quantized to QDQ (uint8 activations, int8 weights, MinMax) by ONNX Runtime."""
 AFFINE_W: Final = (np.arange(12, dtype=np.float32).reshape(4, 3) - 5.5) / 4
 AFFINE_B: Final = np.array([0.25, -0.5, 1.0], dtype=np.float32)
 
@@ -136,7 +162,7 @@ class Context:
     def model(self, name: str) -> Path:
         """Path of an embedded model (``relu``, ``affine``) written into the work folder."""
         if name not in self._models:
-            data = {"relu": RELU_ONNX, "affine": AFFINE_ONNX}[name]
+            data = {"relu": RELU_ONNX, "affine": AFFINE_ONNX, "qdq_affine": QDQ_AFFINE_ONNX}[name]
             path = self.work_dir / f"{name}.onnx"
             path.write_bytes(data)
             self._models[name] = path
@@ -221,6 +247,10 @@ def case_identity(ctx: Context) -> None:
     """Version, the device and FP32 are reported; the device is not case-sensitive."""
     backend = ctx.backend
     _expect(bool(backend.name), "name is empty")
+    _expect(
+        backend.quantized_formats <= {"qdq"},
+        f"unknown quantized formats {sorted(backend.quantized_formats)}",
+    )
     _expect(":" in backend.repeat_target, f"repeat_target {backend.repeat_target!r} is not a:b")
     _expect(backend.version() is not None, "version() is None although the suite is running")
     devices = backend.devices()
@@ -383,6 +413,34 @@ def case_benchmark_repeat(ctx: Context) -> None:
             _expect(value.value > 0, f"{metric.value} is {value.value}")
 
 
+def case_runs_prequantized(ctx: Context) -> None:
+    """A QDQ model runs as it is and stays close to the float reference."""
+    if "qdq" not in ctx.backend.quantized_formats:
+        raise _Skip("the adapter runs no pre-quantized format")
+    io = ctx.backend.inspect(ctx.model("qdq_affine"))
+    _expect([t.name for t in io.inputs] == ["x"], f"QDQ affine inputs are {io.inputs}")
+    feed = _affine_input()
+    model = ctx.model("qdq_affine")
+    # Calibrated on |x| up to about 6, so one int8 step is about 0.05 on y.
+    tolerance = (0.0, 0.25)
+    got = ctx.backend.infer(model, ctx.device, {"x": feed})
+    _compare(got, _affine_reference(feed), tolerance, "QDQ affine")
+    out_dir = ctx.work_dir / "compiled-qdq"
+    out_dir.mkdir()
+    compiled = ctx.backend.compile(model, ctx.device, Precision.INT8, out_dir)
+    _expect(compiled.exists(), f"compile of the QDQ model returned missing {compiled}")
+    got = ctx.backend.infer(compiled, ctx.device, {"x": feed})
+    _compare(got, _affine_reference(feed), tolerance, "compiled QDQ affine")
+    for precision in sorted(ctx.backend.precisions(ctx.device)):
+        float_dir = ctx.work_dir / f"qdq-as-{precision.value}"
+        float_dir.mkdir()
+        _expect_raises(
+            UnsupportedError,
+            partial(ctx.backend.compile, model, ctx.device, precision, float_dir),
+            f"compile of a quantized model at {precision.value}",
+        )
+
+
 Case = Callable[[Context], None]
 CASES: Final[Mapping[str, Case]] = {
     "identity": case_identity,
@@ -392,6 +450,7 @@ CASES: Final[Mapping[str, Case]] = {
     "unsupported_precision": case_unsupported_precision,
     "unknown_device": case_unknown_device,
     "invalid_models": case_invalid_models,
+    "runs_prequantized": case_runs_prequantized,
     "benchmark_repeat": case_benchmark_repeat,
 }
 

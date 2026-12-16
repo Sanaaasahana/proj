@@ -10,7 +10,8 @@ to run if the device did not honour it.
   inference runs with ``INFERENCE_PRECISION_HINT=f16``. Benchmarks read the ONNX file,
   so there the weights are converted by the device plugin at load time instead.
 * BF16: FP32 weights, ``INFERENCE_PRECISION_HINT=bf16``.
-* INT8 needs post-training quantization, which is a later phase.
+* INT8: not a conversion here. A model quantized beforehand to QDQ format
+  (``edgeforge quantize``, ADR 0034) runs as it is, its quantized operators in int8.
 
 FP16 and BF16 are offered on a device only when the device lists them in
 ``OPTIMIZATION_CAPABILITIES`` and a probe compile confirms the device honours them.
@@ -49,6 +50,8 @@ from edgeforge.backends.base import (
     ModelIO,
     TensorInfo,
     UnsupportedError,
+    check_precision,
+    file_numerics,
     normalize_device,
     require_device,
 )
@@ -57,7 +60,14 @@ from edgeforge.contracts.benchmark import Precision
 
 TELEMETRY_OPTOUT: Final = "OPENVINO_TELEMETRY_OPTOUT"
 RT_INFO_KEY: Final = ("edgeforge", "precision")
-_HINTS: Final = {Precision.FP32: "f32", Precision.FP16: "f16", Precision.BF16: "bf16"}
+_HINTS: Final = {
+    Precision.FP32: "f32",
+    Precision.FP16: "f16",
+    Precision.BF16: "bf16",
+    # A QDQ model runs its quantized parts in int8 through OpenVINO's low-precision
+    # transformations; the hint covers the operators left in float.
+    Precision.INT8: "f32",
+}
 _CAPABILITY: Final = {Precision.FP16: "FP16", Precision.BF16: "BF16"}
 _SUFFIXES: Final = frozenset({".onnx", ".xml"})
 
@@ -192,6 +202,7 @@ class OpenVinoBackend:
 
     name = "openvino"
     repeat_target = "edgeforge.backends.openvino:measure_repeat"
+    quantized_formats = frozenset({"qdq"})
 
     def version(self) -> str | None:
         """Installed openvino version, read from package metadata (no import)."""
@@ -222,9 +233,7 @@ class OpenVinoBackend:
     def compile(self, model_path: Path, device: str, precision: Precision, out_dir: Path) -> Path:
         """Write an OpenVINO IR for ``precision`` and check the device accepts it."""
         wanted = require_device(self, device)
-        if precision not in self.precisions(wanted):
-            msg = f"openvino on {wanted} does not offer {precision.value}"
-            raise UnsupportedError(msg)
+        check_precision(self, wanted, precision, file_numerics(model_path))
         model = _read(model_path)
         _compile(model, wanted, precision)  # fail now, not at run time
         model.set_rt_info(precision.value, list(RT_INFO_KEY))
@@ -241,7 +250,8 @@ class OpenVinoBackend:
         wanted = require_device(self, device)
         model = _read(model_path)
         precision = _model_precision(model)
-        if precision not in self.precisions(wanted):
+        # INT8 is recorded only by compile(), after it checked the model is QDQ.
+        if precision is not Precision.INT8 and precision not in self.precisions(wanted):
             msg = f"{Path(model_path).name} is {precision.value}, which {wanted} does not offer"
             raise UnsupportedError(msg)
         declared = _tensors(model.inputs, "input")
