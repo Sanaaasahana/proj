@@ -16,6 +16,8 @@ from edgeforge import __version__
 if TYPE_CHECKING:
     from sqlalchemy import Engine
 
+    from edgeforge.agent.access import AccessReport
+
 DEFAULT_SCHEMA_DIR = Path("schemas")
 
 
@@ -154,6 +156,24 @@ def _add_device_commands(commands: argparse._SubParsersAction[argparse.ArgumentP
     check.add_argument("--home", type=Path, default=None, help="Agent state directory.")
     check.add_argument("--cache-dir", type=Path, default=None, help="Model cache directory.")
     check.add_argument("--json", action="store_true", help="Print the full report as JSON.")
+
+    status = device_commands.add_parser(
+        "status",
+        help="Record which backend and device pairs work here: supported, untested, ...",
+        description=(
+            "Derive this machine's hardware status record from the access checks and, "
+            "with --conformance, the backend conformance suite on every device."
+        ),
+    )
+    status.add_argument("--home", type=Path, default=None, help="Agent state directory.")
+    status.add_argument("--cache-dir", type=Path, default=None, help="Model cache directory.")
+    status.add_argument(
+        "--conformance",
+        action="store_true",
+        help="Run the conformance suite on every backend and device (a few seconds each).",
+    )
+    status.add_argument("--out", type=Path, default=None, help="Also write the record here.")
+    status.add_argument("--json", action="store_true", help="Print the record as JSON.")
 
 
 def _add_models_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -381,9 +401,7 @@ def _bench_run(
     return 0
 
 
-def _device_check(args: argparse.Namespace) -> int:
-    import json  # noqa: PLC0415
-
+def _access_report(home: Path | None, cache_dir: Path | None) -> AccessReport | None:
     from edgeforge.agent.access import run_access_checks  # noqa: PLC0415
     from edgeforge.agent.fingerprint import DiscoveryError, discover, run_command  # noqa: PLC0415
     from edgeforge.agent.identity import (  # noqa: PLC0415
@@ -395,16 +413,23 @@ def _device_check(args: argparse.Namespace) -> int:
     from edgeforge.zoo import default_cache_dir  # noqa: PLC0415
 
     try:
-        discovery = discover(load_or_create_machine_id(args.home or default_agent_home()))
+        discovery = discover(load_or_create_machine_id(home or default_agent_home()))
     except (DiscoveryError, MachineIdError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
-        return 1
-    report = run_access_checks(
+        return None
+    return run_access_checks(
         discovery,
         thermal=default_thermal_source(),
-        cache_dir=args.cache_dir or default_cache_dir(),
+        cache_dir=cache_dir or default_cache_dir(),
         run=run_command,
     )
+
+
+def _device_check(args: argparse.Namespace) -> int:
+    report = _access_report(args.home, args.cache_dir)
+    if report is None:
+        return 1
+    discovery = report.discovery
     if args.json:
         print(json.dumps(report.to_json(), indent=2, ensure_ascii=False))
     else:
@@ -415,6 +440,35 @@ def _device_check(args: argparse.Namespace) -> int:
         for warning in discovery.warnings:
             print(f"note: {warning}")
     return 1 if report.failed else 0
+
+
+def _device_status(args: argparse.Namespace) -> int:
+    from edgeforge.agent.hardware_status import derive_status, run_all_conformance  # noqa: PLC0415
+    from edgeforge.backends import installed_backends  # noqa: PLC0415
+    from edgeforge.contracts.io import dump_document  # noqa: PLC0415
+
+    access = _access_report(args.home, args.cache_dir)
+    if access is None:
+        return 1
+    backends = installed_backends()
+    runs = run_all_conformance(backends) if args.conformance else None
+    record = derive_status(access, backends, runs)
+    text = dump_document(record, "json")
+    if args.out is not None:
+        try:
+            args.out.write_text(text, encoding="utf-8")
+        except OSError as exc:
+            print(f"error: cannot write {args.out}: {exc}", file=sys.stderr)
+            return 1
+    if args.json:
+        print(text, end="" if text.endswith("\n") else "\n")
+        return 0
+    print(f"{record.hostname} ({record.fingerprint_id[:19]}...)")
+    for entry in record.entries:
+        target = f"{entry.backend} {entry.device}" if entry.backend else entry.hardware
+        version = f" {entry.runtime_version}" if entry.runtime_version else ""
+        print(f"{entry.status.value.upper():11}  {target}{version}: {entry.reason}")
+    return 0
 
 
 def _device_discover(home: Path | None, *, bench: bool) -> int:
@@ -676,6 +730,7 @@ _ACTIONS: dict[tuple[str, str], Callable[[argparse.Namespace], int]] = {
     ("schemas", "export"): lambda a: _schemas_export(a.dir, check=a.check),
     ("device", "discover"): lambda a: _device_discover(a.home, bench=a.bench),
     ("device", "check"): _device_check,
+    ("device", "status"): _device_status,
     ("bench", "run"): lambda a: _bench_run(
         a.manifest, a.model, timeout=a.timeout, memory_mb=a.memory_mb, out=a.out
     ),

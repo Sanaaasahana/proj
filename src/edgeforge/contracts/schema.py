@@ -32,6 +32,7 @@ from edgeforge.contracts.agent import (
 )
 from edgeforge.contracts.benchmark import BenchmarkManifest, BenchmarkResult
 from edgeforge.contracts.deployment import DeploymentSpec
+from edgeforge.contracts.hardware import HardwareStatusReport
 from edgeforge.contracts.model_io import ModelIOContract
 from edgeforge.contracts.passport import ModelPassport
 from edgeforge.contracts.research import SplitRegistry
@@ -49,6 +50,7 @@ CONTRACT_SCHEMAS: Final[dict[str, type[BaseModel]]] = {
     "split-registry.v1.schema.json": SplitRegistry,
     "model-registry.v1.schema.json": ModelRegistry,
     "model-io-contract.v1.schema.json": ModelIOContract,
+    "hardware-status.v1.schema.json": HardwareStatusReport,
     "agent-registration.v1.schema.json": AgentRegistration,
     "agent-registration-accepted.v1.schema.json": RegistrationAccepted,
     "agent-job-assignment.v2.schema.json": JobAssignment,
