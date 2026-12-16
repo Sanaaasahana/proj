@@ -3,6 +3,7 @@ from __future__ import annotations
 import threading
 import time
 import uuid
+from importlib import metadata
 from pathlib import Path
 
 import pytest
@@ -121,10 +122,12 @@ def _submit(
     return job_id, manifest
 
 
-def test_capabilities_list_installed_onnxruntime() -> None:
-    assert local_capabilities() == (
-        Capability(backend="onnxruntime", device="CPU", version=ORT_VERSION),
-    )
+def test_capabilities_list_every_installed_backend_and_device() -> None:
+    capabilities = local_capabilities()
+    assert Capability(backend="onnxruntime", device="CPU", version=ORT_VERSION) in capabilities
+    openvino = Capability(backend="openvino", device="CPU", version=metadata.version("openvino"))
+    assert openvino in capabilities
+    assert len({(c.backend, c.device) for c in capabilities}) == len(capabilities)
 
 
 def test_agent_runs_a_job_end_to_end(

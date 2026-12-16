@@ -26,6 +26,7 @@ dependencies = [
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.2"]
 onnxruntime = ["onnxruntime>=1.32"]
+openvino = ["openvino>=2026.5"]
 eval = ["onnxruntime>=1.32", "opencv-python-headless>=4.12"]
 
 [project.scripts]
@@ -33,6 +34,7 @@ edgeforge = "edgeforge.cli:main"
 
 [project.entry-points."edgeforge.backends"]
 onnxruntime = "edgeforge.backends.onnxruntime:OnnxRuntimeBackend"
+openvino = "edgeforge.backends.openvino:OpenVinoBackend"
 
 [dependency-groups]
 dev = [
@@ -50,6 +52,7 @@ dev = [
     "onnx>=1.23",
     "opencv-python-headless>=4.12",
     "pycocotools>=2.0.10",
+    "openvino>=2026.5",
 ]
 
 [build-system]
@@ -90,7 +93,7 @@ files = ["src", "tests"]
 
 [[tool.mypy.overrides]]
 # onnxruntime and pycocotools ship no type information.
-module = ["onnxruntime", "onnxruntime.*", "pycocotools", "pycocotools.*"]
+module = ["onnxruntime", "onnxruntime.*", "openvino", "openvino.*", "pycocotools", "pycocotools.*"]
 ignore_missing_imports = true
 
 [tool.pydantic-mypy]

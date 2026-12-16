@@ -28,6 +28,7 @@ releases, but the hosted service's use of compilers still needs the terms below.
 | EdgeCortix SAKURA | MERA SDK | MERA Software EULA | To read | [MERA EULA](https://www.edgecortix.com/en/software-licensing-agreement) |
 | NVIDIA RTX 5080 | TensorRT (10.8+ for RTX 50 series) | NVIDIA TensorRT Software License Agreement | To read | [TensorRT SLA](https://docs.nvidia.com/deeplearning/tensorrt/sla/index.html) |
 | Any | ONNX Runtime | MIT | Read (already a dependency) | [onnxruntime LICENSE](https://github.com/microsoft/onnxruntime) |
+| Intel CPU, Intel GPU | OpenVINO (`openvino` on PyPI, optional extra) | Apache-2.0 (package metadata; third-party notices ship in the wheel). Its `openvino-telemetry` dependency (Apache-2.0) sends usage events unless `OPENVINO_TELEMETRY_OPTOUT=1`; the EdgeForge adapter sets it (ADR 0029) | Read (package metadata) | [openvino on PyPI](https://pypi.org/project/openvino/) |
 
 ## Before an NPU joins an experiment
 

@@ -5,10 +5,12 @@ from __future__ import annotations
 import importlib
 import json
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from typing import Any
 
+import numpy as np
 import pytest
 
 from edgeforge.agent.access import (
@@ -21,13 +23,17 @@ from edgeforge.agent.access import (
     check_npus,
     check_nvidia,
     check_onnxruntime,
+    check_openvino,
     check_python,
     check_thermal,
     run_access_checks,
 )
 from edgeforge.agent.fingerprint import CommandError, PciDevice, discover
+from edgeforge.backends.base import BackendError
+from edgeforge.backends.conformance import RELU_ONNX
 from edgeforge.benchmark.thermal import NullThermalSource, ThermalReading
 from edgeforge.cli import main
+from edgeforge.contracts.benchmark import Precision
 
 SMI = "00000000:01:00.0, 0x2C0210DE, NVIDIA GeForce RTX 5080, 580.95.05, 16303\n"
 
@@ -160,10 +166,11 @@ def test_report_on_this_machine(tmp_path: Path) -> None:
         which=lambda name: None,
     )
     names = [c.name for c in report.checks]
-    assert names[:5] == [
+    assert names[:6] == [
         "python",
         "architecture",
         "onnxruntime",
+        "openvino CPU",
         "accuracy evaluation",
         "thermal sensors",
     ]
@@ -207,3 +214,72 @@ def test_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     ) in {0, 1}
     text = capsys.readouterr().out
     assert "python" in text
+
+
+# ------------------------------------------------------------------------ openvino
+
+
+class _FakeOpenVino:
+    name = "openvino"
+    repeat_target = "x:y"
+
+    def __init__(
+        self,
+        version: str | None = "2026.5.1",
+        devices: tuple[str, ...] = ("CPU", "GPU"),
+        broken: str | None = None,
+        wrong: str | None = None,
+    ) -> None:
+        self._version = version
+        self._devices = devices
+        self._broken = broken
+        self._wrong = wrong
+
+    def version(self) -> str | None:
+        return self._version
+
+    def devices(self) -> tuple[str, ...]:
+        return self._devices
+
+    def precisions(self, device: str) -> frozenset[Precision]:
+        return frozenset({Precision.FP32})
+
+    def infer(self, model_path: Path, device: str, feeds: Mapping[str, Any]) -> dict[str, Any]:
+        assert model_path.read_bytes() == RELU_ONNX
+        if device == self._broken:
+            msg = "GPU driver missing"
+            raise BackendError(msg)
+        x = feeds["x"]
+        return {"y": x if device == self._wrong else np.maximum(x, 0)}
+
+
+def test_openvino_not_installed_is_skipped() -> None:
+    (check,) = check_openvino(_FakeOpenVino(version=None))  # type: ignore[arg-type]
+    assert check.status is Status.SKIP
+
+
+def test_openvino_without_devices_fails() -> None:
+    (check,) = check_openvino(_FakeOpenVino(devices=()))  # type: ignore[arg-type]
+    assert check.status is Status.FAIL
+    assert "no device is usable" in check.detail
+
+
+def test_openvino_reports_each_device() -> None:
+    checks = check_openvino(_FakeOpenVino(broken="GPU"))  # type: ignore[arg-type]
+    assert [(c.name, c.status) for c in checks] == [
+        ("openvino CPU", Status.OK),
+        ("openvino GPU", Status.FAIL),
+    ]
+    assert "precisions: fp32" in checks[0].detail
+    assert "GPU driver missing" in checks[1].detail
+
+
+def test_openvino_wrong_result_fails() -> None:
+    checks = check_openvino(_FakeOpenVino(wrong="CPU"))  # type: ignore[arg-type]
+    assert checks[0].status is Status.FAIL
+    assert "wrong result" in checks[0].detail
+
+
+def test_real_openvino_runs_on_cpu() -> None:
+    checks = {c.name: c for c in check_openvino()}
+    assert checks["openvino CPU"].status is Status.OK

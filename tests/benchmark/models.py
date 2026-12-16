@@ -47,6 +47,7 @@ def manifest_for(model: Path, **protocol: Any) -> BenchmarkManifest:
         "peak_accelerator_memory_mb",
     ]
     runtime = protocol.pop("runtime", {})
+    model_fields = protocol.pop("model_fields", {})
     input_shapes = protocol.pop("input_shapes", {"x": [2, 3, 8, 8]})
     return BenchmarkManifest.model_validate(
         {
@@ -68,6 +69,7 @@ def manifest_for(model: Path, **protocol: Any) -> BenchmarkManifest:
                 "artifact": hash_file(model),
                 "precision": "fp32",
                 "input_shapes": input_shapes,
+                **model_fields,
             },
             "protocol": {
                 "warmup_runs": 2,

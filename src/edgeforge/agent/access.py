@@ -21,6 +21,7 @@ import importlib
 import platform
 import shutil
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
@@ -28,6 +29,8 @@ from enum import StrEnum
 from pathlib import Path
 from types import ModuleType
 from typing import Final
+
+import numpy as np
 
 from edgeforge.agent.fingerprint import (
     NVIDIA_SMI_QUERY,
@@ -38,6 +41,8 @@ from edgeforge.agent.fingerprint import (
     PciDevice,
     parse_nvidia_smi,
 )
+from edgeforge.backends.base import Backend, BackendError
+from edgeforge.backends.conformance import RELU_ONNX
 from edgeforge.benchmark.thermal import ThermalSource
 
 MIN_PYTHON: Final = (3, 11)
@@ -139,8 +144,6 @@ def check_onnxruntime(importer: Importer = importlib.import_module) -> Check:
             "not installed: install edgeforge[onnxruntime] to run benchmarks",
         )
     try:
-        import numpy as np  # noqa: PLC0415
-
         options = ort.SessionOptions()
         options.log_severity_level = 3
         session = ort.InferenceSession(
@@ -160,6 +163,47 @@ def check_onnxruntime(importer: Importer = importlib.import_module) -> Check:
         Status.OK,
         f"{ort.__version__}, test model ran in {elapsed_ms:.2f} ms; providers: {providers}",
     )
+
+
+def check_openvino(backend: Backend | None = None) -> list[Check]:
+    """OpenVINO, when installed: one check per device, each running a test model."""
+    if backend is None:
+        from edgeforge.backends.openvino import OpenVinoBackend  # noqa: PLC0415
+
+        backend = OpenVinoBackend()
+    version = backend.version()
+    if version is None:
+        return [Check("openvino", Status.SKIP, "not installed (optional: edgeforge[openvino])")]
+    devices = backend.devices()
+    if not devices:
+        return [Check("openvino", Status.FAIL, f"{version} installed but no device is usable")]
+    checks = []
+    x = np.linspace(-1, 1, 2 * 3 * 4 * 4, dtype=np.float32).reshape(2, 3, 4, 4)
+    with tempfile.TemporaryDirectory(prefix="edgeforge-check-") as folder:
+        model = Path(folder) / "relu.onnx"
+        model.write_bytes(RELU_ONNX)
+        for device in devices:
+            name = f"openvino {device}"
+            try:
+                start = time.perf_counter()
+                y = backend.infer(model, device, {"x": x})["y"]
+                elapsed_ms = (time.perf_counter() - start) * 1000
+                precisions = ", ".join(sorted(p.value for p in backend.precisions(device)))
+            except BackendError as exc:
+                checks.append(Check(name, Status.FAIL, f"cannot run a test model: {exc}"))
+                continue
+            if not np.allclose(y, np.maximum(x, 0), rtol=1e-5, atol=1e-5):
+                checks.append(Check(name, Status.FAIL, "wrong result from a test model"))
+                continue
+            checks.append(
+                Check(
+                    name,
+                    Status.OK,
+                    f"{version}, test model compiled and ran in {elapsed_ms:.0f} ms; "
+                    f"precisions: {precisions}",
+                )
+            )
+    return checks
 
 
 def check_eval_extra(importer: Importer = importlib.import_module) -> Check:
@@ -317,6 +361,7 @@ def run_access_checks(
     system: str | None = None,
     importer: Importer = importlib.import_module,
     which: Callable[[str], str | None] = shutil.which,
+    openvino: Backend | None = None,
 ) -> AccessReport:
     """Every check, in report order."""
     current = sys.platform if system is None else system
@@ -327,6 +372,7 @@ def run_access_checks(
         check_python(tuple(sys.version_info[:3])),
         check_architecture(platform.machine(), 8 if sys.maxsize > 2**32 else 4),
         check_onnxruntime(importer),
+        *check_openvino(openvino),
         check_eval_extra(importer),
         check_thermal(thermal, current),
         check_nvidia(run, has_nvidia_pci=nvidia_pci),

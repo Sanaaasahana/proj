@@ -190,7 +190,10 @@ class Agent:
             self._capabilities if self._capabilities is not None else local_capabilities()
         )
         if not capabilities:
-            msg = "no runnable backend found; install 'edgeforge[onnxruntime]'"
+            msg = (
+                "no runnable backend found; "
+                "install 'edgeforge[onnxruntime]' or 'edgeforge[openvino]'"
+            )
             raise RuntimeError(msg)
         machine_id = load_or_create_machine_id(self.home)
         found = discover(machine_id)
