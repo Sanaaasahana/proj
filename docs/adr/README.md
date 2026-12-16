@@ -50,3 +50,4 @@ was decided, why, and what would make us revisit it.
 | [0030](0030-custom-model-io-contract-and-sandboxed-inspection.md) | Custom model I/O contract and sandboxed inspection | Accepted |
 | [0031](0031-hardware-status-records.md) | Hardware status records | Accepted |
 | [0032](0032-compatibility-doctor.md) | Hardware Compatibility Doctor | Accepted |
+| [0033](0033-calibration-sets.md) | Calibration sets | Accepted |

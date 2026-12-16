@@ -31,6 +31,7 @@ from edgeforge.contracts.agent import (
     RegistrationAccepted,
 )
 from edgeforge.contracts.benchmark import BenchmarkManifest, BenchmarkResult
+from edgeforge.contracts.calibration import CalibrationSet
 from edgeforge.contracts.deployment import DeploymentSpec
 from edgeforge.contracts.hardware import HardwareStatusReport
 from edgeforge.contracts.model_io import ModelIOContract
@@ -51,6 +52,7 @@ CONTRACT_SCHEMAS: Final[dict[str, type[BaseModel]]] = {
     "model-registry.v1.schema.json": ModelRegistry,
     "model-io-contract.v1.schema.json": ModelIOContract,
     "hardware-status.v1.schema.json": HardwareStatusReport,
+    "calibration-set.v1.schema.json": CalibrationSet,
     "agent-registration.v1.schema.json": AgentRegistration,
     "agent-registration-accepted.v1.schema.json": RegistrationAccepted,
     "agent-job-assignment.v2.schema.json": JobAssignment,

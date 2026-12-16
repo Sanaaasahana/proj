@@ -263,7 +263,9 @@ def _add_eval_commands(commands: argparse._SubParsersAction[argparse.ArgumentPar
     coco.add_argument("--cache-dir", type=Path, default=None, help="Model cache directory.")
     coco.add_argument("--out", type=Path, default=None, help="Also write the JSON here.")
 
-    data = commands.add_parser("data", help="Freeze datasets into the split registry.")
+    data = commands.add_parser(
+        "data", help="Freeze datasets into the split registry; build calibration sets."
+    )
     data_commands = data.add_subparsers(dest="data_command", metavar="ACTION")
     freeze = data_commands.add_parser(
         "freeze-coco",
@@ -288,6 +290,28 @@ def _add_eval_commands(commands: argparse._SubParsersAction[argparse.ArgumentPar
         type=Path,
         default=Path("docs/research/split-registry.yaml"),
         help="Split registry file to add to (default: %(default)s).",
+    )
+    calibration = data_commands.add_parser(
+        "calibration",
+        help="Preprocess a dataset's calibration split for one model into a pinned set.",
+    )
+    calibration.add_argument("--dataset", required=True, help="Dataset name in the registry.")
+    calibration.add_argument("--images", type=Path, required=True, help="Directory of the images.")
+    model_source = calibration.add_mutually_exclusive_group(required=True)
+    model_source.add_argument("--model", help="Curated model id; its preprocessing is used.")
+    model_source.add_argument("--contract", type=Path, help="A custom model's I/O contract.")
+    calibration.add_argument("--out", type=Path, required=True, help="Empty output folder.")
+    calibration.add_argument(
+        "--max-samples",
+        type=int,
+        default=256,
+        help="Use the first N sample hashes of the split (default: %(default)s; 0 = all).",
+    )
+    calibration.add_argument(
+        "--registry",
+        type=Path,
+        default=Path("docs/research/split-registry.yaml"),
+        help="Split registry file (default: %(default)s).",
     )
 
 
@@ -759,6 +783,48 @@ def _data_freeze_coco(args: argparse.Namespace) -> int:
     return 0
 
 
+def _data_calibration(args: argparse.Namespace) -> int:
+    from edgeforge.calibration import CalibrationError, build_calibration_set  # noqa: PLC0415
+    from edgeforge.contracts.io import ContractError, load_file  # noqa: PLC0415
+    from edgeforge.contracts.model_io import ModelIOContract  # noqa: PLC0415
+    from edgeforge.contracts.research import SplitRegistry, SplitRole  # noqa: PLC0415
+    from edgeforge.zoo import load_registry  # noqa: PLC0415
+
+    try:
+        registry = load_file(SplitRegistry, args.registry)
+        dataset = next((d for d in registry.datasets if d.name == args.dataset), None)
+        if dataset is None:
+            known = ", ".join(d.name for d in registry.datasets) or "none"
+            print(f"error: no dataset {args.dataset!r} (known: {known})", file=sys.stderr)
+            return 1
+        split = dataset.split(SplitRole.CALIBRATION)
+        if split is None:
+            print(f"error: {args.dataset} has no calibration split", file=sys.stderr)
+            return 1
+        if args.model is not None:
+            entry = load_registry().model(args.model)
+            if entry is None:
+                print(f"error: unknown model {args.model!r}", file=sys.stderr)
+                return 1
+            image_input = entry.image_input
+        else:
+            image_input = load_file(ModelIOContract, args.contract).image_input
+        manifest = build_calibration_set(
+            args.images,
+            dataset.name,
+            split,
+            image_input,
+            args.out,
+            max_samples=args.max_samples or None,
+        )
+    except (CalibrationError, ContractError, OSError, RuntimeError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"{len(manifest.samples)} samples {list(manifest.shape)} -> {args.out}")
+    print(f"calibration_id {manifest.calibration_id}")
+    return 0
+
+
 def _schemas_export(directory: Path, *, check: bool) -> int:
     # Imported here so `edgeforge --version` does not pay for importing Pydantic.
     from edgeforge.contracts.schema import stale_schema_files, write_schema_files  # noqa: PLC0415
@@ -797,6 +863,7 @@ _ACTIONS: dict[tuple[str, str | None], Callable[[argparse.Namespace], int]] = {
     ("doctor", None): _doctor,
     ("eval", "coco"): _eval_coco,
     ("data", "freeze-coco"): _data_freeze_coco,
+    ("data", "calibration"): _data_calibration,
     ("db", "upgrade"): lambda a: _db_upgrade(a.db),
     ("jobs", "submit"): _jobs_submit,
     ("jobs", "show"): lambda a: _jobs_show(a.db, a.job_id),

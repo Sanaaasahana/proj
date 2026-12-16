@@ -1,0 +1,273 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:edgeforge:schema:calibration-set.v1.schema.json",
+  "$defs": {
+    "ImageInput": {
+      "additionalProperties": false,
+      "description": "How to turn one image into the model's input tensor.",
+      "properties": {
+        "tensor": {
+          "description": "Name of the input tensor that takes the image.",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Tensor",
+          "type": "string"
+        },
+        "preprocessing": {
+          "$ref": "#/$defs/Preprocessing"
+        },
+        "interpolation": {
+          "$ref": "#/$defs/Interpolation"
+        },
+        "letterbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Letterbox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Required when preprocessing.resize_mode is letterbox."
+        }
+      },
+      "required": [
+        "tensor",
+        "preprocessing",
+        "interpolation"
+      ],
+      "title": "ImageInput",
+      "type": "object"
+    },
+    "Interpolation": {
+      "description": "Resampling used when resizing the image.",
+      "enum": [
+        "bilinear",
+        "nearest"
+      ],
+      "title": "Interpolation",
+      "type": "string"
+    },
+    "Letterbox": {
+      "additionalProperties": false,
+      "description": "How a letterboxed image is padded: the fill value and where the image sits.",
+      "properties": {
+        "pad_value": {
+          "maximum": 255,
+          "minimum": 0,
+          "title": "Pad Value",
+          "type": "integer"
+        },
+        "anchor": {
+          "$ref": "#/$defs/LetterboxAnchor"
+        }
+      },
+      "required": [
+        "pad_value",
+        "anchor"
+      ],
+      "title": "Letterbox",
+      "type": "object"
+    },
+    "LetterboxAnchor": {
+      "description": "Where the resized image sits inside the padded input.",
+      "enum": [
+        "top_left",
+        "center"
+      ],
+      "title": "LetterboxAnchor",
+      "type": "string"
+    },
+    "Preprocessing": {
+      "additionalProperties": false,
+      "description": "How to turn an image into the model's input tensor.\n\nPixel values are transformed as ``(pixel * scale - mean) / std`` per channel.",
+      "properties": {
+        "layout": {
+          "enum": [
+            "NCHW",
+            "NHWC"
+          ],
+          "title": "Layout",
+          "type": "string"
+        },
+        "color_order": {
+          "enum": [
+            "RGB",
+            "BGR",
+            "GRAY"
+          ],
+          "title": "Color Order",
+          "type": "string"
+        },
+        "resize_width": {
+          "minimum": 1,
+          "title": "Resize Width",
+          "type": "integer"
+        },
+        "resize_height": {
+          "minimum": 1,
+          "title": "Resize Height",
+          "type": "integer"
+        },
+        "resize_mode": {
+          "$ref": "#/$defs/ResizeMode"
+        },
+        "scale": {
+          "description": "Multiplier applied first, e.g. 1/255.",
+          "exclusiveMinimum": 0,
+          "title": "Scale",
+          "type": "number"
+        },
+        "mean": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Mean",
+          "type": "array"
+        },
+        "std": {
+          "items": {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "title": "Std",
+          "type": "array"
+        }
+      },
+      "required": [
+        "layout",
+        "color_order",
+        "resize_width",
+        "resize_height",
+        "resize_mode",
+        "scale",
+        "mean",
+        "std"
+      ],
+      "title": "Preprocessing",
+      "type": "object"
+    },
+    "ResizeMode": {
+      "description": "How an image is fitted to the model's input size.",
+      "enum": [
+        "letterbox",
+        "stretch",
+        "center_crop"
+      ],
+      "title": "ResizeMode",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Manifest of one calibration set; the data sits next to it in ``inputs.npy``.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "calibration_id": {
+      "description": "Digest of every field below.",
+      "examples": [
+        "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Calibration Id",
+      "type": "string"
+    },
+    "dataset": {
+      "description": "Dataset name in the split registry.",
+      "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+      "title": "Dataset",
+      "type": "string"
+    },
+    "split_digest": {
+      "description": "Digest of the calibration split used.",
+      "examples": [
+        "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Split Digest",
+      "type": "string"
+    },
+    "image_input": {
+      "$ref": "#/$defs/ImageInput",
+      "description": "Preprocessing applied to every image."
+    },
+    "preprocessing_digest": {
+      "description": "Lower-case hex SHA-256 digest with a 'sha256:' prefix.",
+      "examples": [
+        "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Preprocessing Digest",
+      "type": "string"
+    },
+    "tensor": {
+      "description": "Model input the data feeds.",
+      "minLength": 1,
+      "title": "Tensor",
+      "type": "string"
+    },
+    "shape": {
+      "description": "Array shape: samples first, then one input's shape.",
+      "items": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "minItems": 2,
+      "title": "Shape",
+      "type": "array"
+    },
+    "dtype": {
+      "const": "float32",
+      "title": "Dtype",
+      "type": "string"
+    },
+    "samples": {
+      "description": "Image hashes in array order (sorted).",
+      "items": {
+        "description": "Lower-case hex SHA-256 digest with a 'sha256:' prefix.",
+        "examples": [
+          "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+        ],
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Samples",
+      "type": "array"
+    },
+    "data_file": {
+      "const": "inputs.npy",
+      "title": "Data File",
+      "type": "string"
+    },
+    "data_sha256": {
+      "description": "Lower-case hex SHA-256 digest with a 'sha256:' prefix.",
+      "examples": [
+        "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Data Sha256",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "calibration_id",
+    "dataset",
+    "split_digest",
+    "image_input",
+    "preprocessing_digest",
+    "tensor",
+    "shape",
+    "dtype",
+    "samples",
+    "data_file",
+    "data_sha256"
+  ],
+  "title": "CalibrationSet",
+  "type": "object"
+}
