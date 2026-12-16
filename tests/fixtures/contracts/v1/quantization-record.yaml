@@ -7,8 +7,10 @@ int8:
   calibration_id: sha256:5d41402abc4b2a76b9719d911017c592aeef1a2b3c4d5e6f708192a3b4c5d6e7
   calibration_samples: 256
   per_channel: true
-  activation_type: uint8
+  reduce_range: false
+  activation_type: int8
   weight_type: int8
+  symmetric: true
   calibrate_method: minmax
 tool: onnxruntime 1.32.0
 edgeforge_version: 0.1.0

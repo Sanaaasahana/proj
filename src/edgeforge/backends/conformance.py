@@ -64,7 +64,7 @@ AFFINE_ONNX: Final = base64.b64decode(
     "EggKAggCCgIIAUIECgAQEQ=="
 )
 QDQ_AFFINE_ONNX: Final = base64.b64decode(
-    "CAgSFWVkZ2Vmb3JnZS1jb25mb3JtYW5jZRoAOugKCmUKC1dfcXVhbnRpemVkCgdXX3NjYWxlCgxXX3plcm9fcG9p"
+    "CAgSFWVkZ2Vmb3JnZS1jb25mb3JtYW5jZRoAOuUKCmUKC1dfcXVhbnRpemVkCgdXX3NjYWxlCgxXX3plcm9fcG9p"
     "bnQSGVdfRGVxdWFudGl6ZUxpbmVhcl9PdXRwdXQaEldfRGVxdWFudGl6ZUxpbmVhciIQRGVxdWFudGl6ZUxpbmVh"
     "cgplCgtiX3F1YW50aXplZAoHYl9zY2FsZQoMYl96ZXJvX3BvaW50EhliX0RlcXVhbnRpemVMaW5lYXJfT3V0cHV0"
     "GhJiX0RlcXVhbnRpemVMaW5lYXIiEERlcXVhbnRpemVMaW5lYXIKVQoBeAoHeF9zY2FsZQoMeF96ZXJvX3BvaW50"
@@ -80,15 +80,16 @@ QDQ_AFFINE_ONNX: Final = base64.b64decode(
     "dWFudGl6ZUxpbmVhcl9PdXRwdXQaEHlfUXVhbnRpemVMaW5lYXIiDlF1YW50aXplTGluZWFyClkKF3lfUXVhbnRp"
     "emVMaW5lYXJfT3V0cHV0Cgd5X3NjYWxlCgx5X3plcm9fcG9pbnQSAXkaEnlfRGVxdWFudGl6ZUxpbmVhciIQRGVx"
     "dWFudGl6ZUxpbmVhcgowCgF5EgVsYWJlbCIGQXJnTWF4KgsKBGF4aXMYAaABAioPCghrZWVwZGltcxgBoAECEgZh"
-    "ZmZpbmUqFBACKgKZAUIMeF96ZXJvX3BvaW50KhEQASIEXXUkPUIHeF9zY2FsZSoTEAMqAQBCDFdfemVyb19wb2lu"
-    "dCoREAEiBMZiMTxCB1dfc2NhbGUqIQgECAMQA0ILV19xdWFudGl6ZWRKDIGYr8bd9AwjOlFofyoVEAIqApQBQg14"
-    "d196ZXJvX3BvaW50KhIQASIEPdGXPUIIeHdfc2NhbGUqExACKgFVQgxiX3plcm9fcG9pbnQqERABIgTBwMA7Qgdi"
-    "X3NjYWxlKhYIAxACQgtiX3F1YW50aXplZEoDfwD/KhQQAioCjAFCDHlfemVyb19wb2ludCoREAEiBDfLkT1CB3lf"
-    "c2NhbGVaEwoBeBIOCgwIARIICgIIAgoCCARiEwoBeRIOCgwIARIICgIIAgoCCANiFwoFbGFiZWwSDgoMCAcSCAoC"
-    "CAIKAggBahQKAnh3Eg4KDAgBEggKAggCCgIIA0IECgAQEXIfCgpvbm54LmluZmVyEhFvbm54cnVudGltZS5xdWFu"
-    "dA=="
+    "ZmZpbmUqExADKgEAQgx4X3plcm9fcG9pbnQqERABIgQGg0E9Qgd4X3NjYWxlKhMQAyoBAEIMV196ZXJvX3BvaW50"
+    "KhEQASIEAACwPEIHV19zY2FsZSohCAQIAxADQgtXX3F1YW50aXplZEoMwMzX4+/6BhEdKTRAKhQQAyoBAEINeHdf"
+    "emVyb19wb2ludCoSEAEiBMb0nj1CCHh3X3NjYWxlKhMQAyoBAEIMYl96ZXJvX3BvaW50KhEQASIEAACAPEIHYl9z"
+    "Y2FsZSoWCAMQA0ILYl9xdWFudGl6ZWRKAxDgQCoTEAMqAQBCDHlfemVyb19wb2ludCoREAEiBAUVrz1CB3lfc2Nh"
+    "bGVaEwoBeBIOCgwIARIICgIIAgoCCARiEwoBeRIOCgwIARIICgIIAgoCCANiFwoFbGFiZWwSDgoMCAcSCAoCCAIK"
+    "AggBahQKAnh3Eg4KDAgBEggKAggCCgIIA0IECgAQEXIfCgpvbm54LmluZmVyEhFvbm54cnVudGltZS5xdWFudA=="
 )
-"""``affine`` quantized to QDQ (uint8 activations, int8 weights, MinMax) by ONNX Runtime."""
+"""``affine`` quantized to QDQ by ONNX Runtime as ``edgeforge quantize`` does: symmetric
+int8 activations and weights, MinMax; weights in 7 bits (``reduce_range``) so x86 CPUs
+without VNNI compute it without saturating."""
 AFFINE_W: Final = (np.arange(12, dtype=np.float32).reshape(4, 3) - 5.5) / 4
 AFFINE_B: Final = np.array([0.25, -0.5, 1.0], dtype=np.float32)
 

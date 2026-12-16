@@ -18,10 +18,19 @@ Sahana's laptop every heavy step must stay within bounded memory and time.
   - FP16: `convert_float_to_float16` with `keep_io_types`, so inputs and outputs stay
     float32 and callers feed the same tensors.
   - INT8: static quantization to the **QDQ** format (QuantizeLinear/DequantizeLinear
-    around float operators), uint8 activations, int8 weights, MinMax calibration on a
-    calibration set (ADR 0033), per-channel weight scales by default
-    (`--no-per-channel` for per-tensor). QDQ is the format ONNX Runtime, OpenVINO and
-    TensorRT all read, so one INT8 file serves the CPU, Intel and NVIDIA backends.
+    around float operators), symmetric int8 activations and weights (S8S8, all zero
+    points 0), MinMax calibration on a calibration set (ADR 0033), per-channel weight
+    scales by default (`--no-per-channel` for per-tensor). QDQ is the format ONNX
+    Runtime, OpenVINO and TensorRT all read, and S8S8 with zero points of 0 is what
+    TensorRT and ONNX Runtime's GPU path require, so one INT8 file serves the CPU,
+    Intel and NVIDIA backends.
+  - `--reduce-range` keeps weights in 7 bits. ONNX Runtime documents that its int8
+    kernels on x86 CPUs without VNNI (AVX2, AVX-512 without VNNI) can saturate; CI
+    hit this: on a Windows runner the first QDQ test model (uint8 activations, full
+    int8 weights) was off by 2.5 where VNNI machines were within 0.1. Sahana's
+    laptop (i5-1135G7) has VNNI; agents on older x86 CPUs should use the flag. The
+    conformance suite's QDQ model uses 7-bit weights so it tests running a QDQ
+    model, not the CPU's int8 instruction set.
 - **Preparing the model, in the child:**
   - graph inputs that are initializers (old exporters list every weight there) are
     dropped; the quantizer otherwise built a NanoDet-Plus graph that does not run;
@@ -85,6 +94,8 @@ Sahana's laptop every heavy step must stay within bounded memory and time.
 - **OpenVINO's quantizer (NNCF).** OpenVINO already runs the QDQ file in int8, and a
   second tool would double the variants to evaluate. Reconsider if OpenVINO-specific
   accuracy recovery is needed.
+- **uint8 activations (U8S8).** ONNX Runtime's CPU default in older releases, but
+  TensorRT needs zero points of 0 and it saturates more easily without VNNI.
 - **QOperator format** (QLinearConv and friends). Only ONNX Runtime runs it well;
   QDQ is read by ONNX Runtime, OpenVINO and TensorRT.
 - **Dynamic quantization.** Meant for transformer-style matrix multiplications; for

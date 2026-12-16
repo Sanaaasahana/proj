@@ -224,6 +224,11 @@ def _add_quantize_command(commands: argparse._SubParsersAction[argparse.Argument
         "--no-per-channel", action="store_true", help="One weight scale per tensor (int8)."
     )
     quantize.add_argument(
+        "--reduce-range",
+        action="store_true",
+        help="7-bit weights (int8), for x86 CPUs without VNNI, which can saturate otherwise.",
+    )
+    quantize.add_argument(
         "--memory-mb", type=int, default=4096, help="Memory limit per child (default 4096)."
     )
     quantize.add_argument(
@@ -959,6 +964,7 @@ def _quantize(args: argparse.Namespace) -> int:  # noqa: PLR0911 - one exit per 
             calibration_dir=args.calibration,
             image_input=image_input,
             per_channel=not args.no_per_channel,
+            reduce_range=args.reduce_range,
             limits=limits,
         )
         print(f"wrote {args.out} ({record.output_sha256})", file=sys.stderr)

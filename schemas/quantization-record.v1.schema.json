@@ -106,8 +106,13 @@
           "title": "Per Channel",
           "type": "boolean"
         },
+        "reduce_range": {
+          "description": "Weights in 7 bits (x86 without VNNI).",
+          "title": "Reduce Range",
+          "type": "boolean"
+        },
         "activation_type": {
-          "const": "uint8",
+          "const": "int8",
           "title": "Activation Type",
           "type": "string"
         },
@@ -115,6 +120,12 @@
           "const": "int8",
           "title": "Weight Type",
           "type": "string"
+        },
+        "symmetric": {
+          "const": true,
+          "description": "All zero points are 0.",
+          "title": "Symmetric",
+          "type": "boolean"
         },
         "calibrate_method": {
           "const": "minmax",
@@ -126,8 +137,10 @@
         "calibration_id",
         "calibration_samples",
         "per_channel",
+        "reduce_range",
         "activation_type",
         "weight_type",
+        "symmetric",
         "calibrate_method"
       ],
       "title": "Int8Settings",

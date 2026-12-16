@@ -114,6 +114,7 @@ def test_int8_per_channel(tmp_path: Path, calibration: Path) -> None:
         Precision.INT8,
         calibration_dir=calibration,
         image_input=IMAGE_INPUT,
+        reduce_range=True,  # numbers below must not depend on the CPU having VNNI
         clock=lambda: NOW,
     )
     assert record.precision == "int8"
@@ -122,6 +123,7 @@ def test_int8_per_channel(tmp_path: Path, calibration: Path) -> None:
     assert record.output_sha256 == hash_file(out)
     assert record.int8 is not None
     assert record.int8.per_channel
+    assert record.int8.reduce_range
     assert record.int8.calibration_samples == 6
     assert record.tool == f"onnxruntime {ort.__version__}"
     assert record.created_at == NOW
@@ -153,6 +155,7 @@ def test_int8_per_tensor_keeps_the_opset(tmp_path: Path, calibration: Path) -> N
     )
     assert record.int8 is not None
     assert not record.int8.per_channel
+    assert not record.int8.reduce_range
     assert _opsets(out) == {"": 11}
     assert file_numerics(out) == Numerics("qdq")
 

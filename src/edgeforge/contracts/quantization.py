@@ -31,8 +31,10 @@ class Int8Settings(ContractModel):
     calibration_id: Sha256Digest = Field(description="The calibration set used (ADR 0033).")
     calibration_samples: PositiveInt
     per_channel: StrictBool = Field(description="Weight scales per output channel.")
-    activation_type: Literal["uint8"]
+    reduce_range: StrictBool = Field(description="Weights in 7 bits (x86 without VNNI).")
+    activation_type: Literal["int8"]
     weight_type: Literal["int8"]
+    symmetric: Literal[True] = Field(description="All zero points are 0.")
     calibrate_method: Literal["minmax"]
 
 

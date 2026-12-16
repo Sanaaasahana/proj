@@ -3,10 +3,12 @@
 * FP16: ONNX Runtime's float16 converter. Inputs and outputs stay float32
   (``keep_io_types``), so callers feed the same tensors as to the FP32 model.
 * INT8: ONNX Runtime static quantization to the QDQ format (QuantizeLinear and
-  DequantizeLinear pairs around float operators): uint8 activations, int8 weights,
-  MinMax calibration over a calibration set (ADR 0033), per-channel weight scales by
-  default. The model is first pre-processed (ONNX shape inference and graph
-  optimisation) as ONNX Runtime recommends.
+  DequantizeLinear pairs around float operators): symmetric int8 activations and
+  weights (S8S8, zero points 0, as TensorRT requires), MinMax calibration over a
+  calibration set (ADR 0033), per-channel weight scales by default. ``reduce_range``
+  keeps weights in 7 bits for x86 CPUs without VNNI, whose int8 kernels can saturate.
+  The model is first pre-processed (ONNX shape inference and graph optimisation) as
+  ONNX Runtime recommends.
 
 Both run in a runner child under time and memory limits (ADR 0015), so a large model
 cannot take the machine down; the parent then inspects the result in another child
@@ -130,6 +132,7 @@ def quantize_model(
     calibration_dir: Path | None = None,
     image_input: ImageInput | None = None,
     per_channel: bool = True,
+    reduce_range: bool = False,
     limits: Limits = DEFAULT_LIMITS,
     runner: Runner = run_task,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -156,10 +159,14 @@ def quantize_model(
             msg = f"{existing} already exists; EdgeForge does not overwrite models"
             raise QuantizationError(msg)
     summary = _source_summary(source)
-    payload: dict[str, Any] = {"precision": precision.value, "per_channel": per_channel}
+    payload: dict[str, Any] = {
+        "precision": precision.value,
+        "per_channel": per_channel,
+        "reduce_range": reduce_range,
+    }
     settings = None
     if precision is Precision.INT8:
-        settings = _int8_settings(summary, calibration_dir, image_input, per_channel, payload)
+        settings = _int8_settings(summary, calibration_dir, image_input, payload)
 
     out.parent.mkdir(parents=True, exist_ok=True)
     partial = out.with_name(f".{out.name}.part")
@@ -209,7 +216,6 @@ def _int8_settings(
     summary: OnnxSummary,
     calibration_dir: Path | None,
     image_input: ImageInput | None,
-    per_channel: bool,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
     """Check the calibration set fits the model; add it to ``payload``; the record's settings."""
@@ -227,9 +233,11 @@ def _int8_settings(
     return {
         "calibration_id": manifest.calibration_id,
         "calibration_samples": manifest.shape[0],
-        "per_channel": per_channel,
-        "activation_type": "uint8",
+        "per_channel": payload["per_channel"],
+        "reduce_range": payload["reduce_range"],
+        "activation_type": "int8",
         "weight_type": "int8",
+        "symmetric": True,
         "calibrate_method": "minmax",
     }
 
@@ -271,6 +279,7 @@ def quantize_task(payload: dict[str, Any]) -> dict[str, Any]:
             Path(payload["calibration_dir"]),
             ImageInput.model_validate(payload["image_input"]),
             per_channel=bool(payload["per_channel"]),
+            reduce_range=bool(payload["reduce_range"]),
         )
     _smoke_test(out, feed)
     return {"tool": f"onnxruntime {ort.__version__}"}
@@ -287,7 +296,13 @@ def _to_fp16(source: Path, out: Path) -> dict[str, np.ndarray[Any, Any]] | None:
 
 
 def _to_int8(
-    source: Path, out: Path, calibration_dir: Path, image_input: ImageInput, *, per_channel: bool
+    source: Path,
+    out: Path,
+    calibration_dir: Path,
+    image_input: ImageInput,
+    *,
+    per_channel: bool,
+    reduce_range: bool,
 ) -> dict[str, np.ndarray[Any, Any]]:
     from onnxruntime.quantization import (  # noqa: PLC0415
         CalibrationDataReader,
@@ -327,9 +342,13 @@ def _to_int8(
             Reader(),
             quant_format=QuantFormat.QDQ,
             per_channel=per_channel,
-            activation_type=QuantType.QUInt8,
+            reduce_range=reduce_range,
+            activation_type=QuantType.QInt8,
             weight_type=QuantType.QInt8,
             calibrate_method=CalibrationMethod.MinMax,
+            # Zero points of 0 everywhere: what TensorRT requires, and ONNX Runtime's
+            # recommended S8S8 QDQ setting.
+            extra_options={"ActivationSymmetric": True, "WeightSymmetric": True},
         )
     _drop_unused_opsets(out)
     return sample
