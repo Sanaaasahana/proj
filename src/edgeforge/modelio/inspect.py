@@ -65,6 +65,9 @@ class OnnxSummary:
     external_files: tuple[ExternalFile, ...]
     nonstandard_domains: tuple[str, ...]
     """Domains outside the ONNX standard that the runtime supplies (``com.microsoft``)."""
+    operators: dict[str, int]
+    """Node count per operator, keyed ``op_type`` (standard domain) or ``domain::op_type``,
+    across the main graph, subgraphs and functions."""
 
     def to_json(self) -> dict[str, Any]:
         """Plain JSON-ready dict."""
@@ -87,6 +90,7 @@ class OnnxSummary:
             outputs=tensors(data["outputs"]),
             external_files=tuple(ExternalFile(**item) for item in data["external_files"]),
             nonstandard_domains=tuple(data["nonstandard_domains"]),
+            operators={str(k): int(v) for k, v in data["operators"].items()},
         )
 
 
@@ -160,6 +164,7 @@ def inspect_in_process(model_path: Path) -> OnnxSummary:
             ExternalFile(name, max(ends), len(ends)) for name, ends in sorted(usage.items())
         ),
         nonstandard_domains=tuple(sorted(domains & RUNTIME_DOMAINS)),
+        operators=_operators(model),
     )
 
 
@@ -225,6 +230,20 @@ def _domains(model: Any) -> set[str]:  # noqa: ANN401
     for function in model.functions:
         found.update(n.domain for n in function.node)
     return {"" if d == "ai.onnx" else d for d in found} - local
+
+
+def _operators(model: Any) -> dict[str, int]:  # noqa: ANN401
+    local = {(f.domain, f.name) for f in model.functions}
+    counts: dict[str, int] = {}
+    nodes = [n for g in _all_graphs(model) for n in g.node]
+    nodes += [n for f in model.functions for n in f.node]
+    for node in nodes:
+        if (node.domain, node.op_type) in local:
+            continue  # a model-local function; its body's nodes are counted instead
+        domain = "" if node.domain in {"", "ai.onnx"} else node.domain
+        key = node.op_type if not domain else f"{domain}::{node.op_type}"
+        counts[key] = counts.get(key, 0) + 1
+    return dict(sorted(counts.items()))
 
 
 def _check_external(tensor: Any, folder: Path) -> tuple[str, int]:  # noqa: ANN401

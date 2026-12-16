@@ -84,6 +84,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     _add_models_commands(commands)
     _add_eval_commands(commands)
+    _add_doctor_command(commands)
 
     db = commands.add_parser("db", help="Manage the job database.")
     db_commands = db.add_subparsers(dest="db_command", metavar="ACTION")
@@ -174,6 +175,27 @@ def _add_device_commands(commands: argparse._SubParsersAction[argparse.ArgumentP
     )
     status.add_argument("--out", type=Path, default=None, help="Also write the record here.")
     status.add_argument("--json", action="store_true", help="Print the record as JSON.")
+
+
+def _add_doctor_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    doctor = commands.add_parser(
+        "doctor",
+        help="Explain whether a model runs on a backend and device, and how to fix it.",
+        description=(
+            "Inspect the model in a sandbox, check the backend, device, precision and "
+            "hardware status, then try one compile and run under limits. "
+            "Exit status 1 unless the model runs."
+        ),
+    )
+    doctor.add_argument("model", type=Path, help="The ONNX file.")
+    doctor.add_argument("--backend", default="onnxruntime", help="Backend (default onnxruntime).")
+    doctor.add_argument("--device", default="CPU", help="Backend device (default CPU).")
+    doctor.add_argument("--precision", default="fp32", choices=["fp32", "fp16", "bf16", "int8"])
+    doctor.add_argument(
+        "--status", type=Path, default=None, help="Hardware status record from `device status`."
+    )
+    doctor.add_argument("--no-trial", action="store_true", help="Skip the trial compile and run.")
+    doctor.add_argument("--json", action="store_true", help="Print JSON instead of text.")
 
 
 def _add_models_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -521,6 +543,37 @@ def _models_list() -> int:
     return 0
 
 
+def _doctor(args: argparse.Namespace) -> int:
+    import psutil  # noqa: PLC0415
+
+    from edgeforge.contracts.benchmark import Precision  # noqa: PLC0415
+    from edgeforge.contracts.hardware import HardwareStatusReport  # noqa: PLC0415
+    from edgeforge.contracts.io import ContractError, load_file  # noqa: PLC0415
+    from edgeforge.doctor import Verdict, diagnose  # noqa: PLC0415
+
+    status = None
+    if args.status is not None:
+        try:
+            status = load_file(HardwareStatusReport, args.status)
+        except (ContractError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+    result = diagnose(
+        args.model,
+        args.backend,
+        args.device,
+        Precision(args.precision),
+        status=status,
+        ram_bytes=psutil.virtual_memory().total,
+        trial=not args.no_trial,
+    )
+    if args.json:
+        print(json.dumps(result.to_json(), indent=2))
+    else:
+        print("\n".join(result.lines()))
+    return 0 if result.verdict in {Verdict.RUNS, Verdict.RUNS_WITH_WARNINGS} else 1
+
+
 def _models_inspect(model: Path, *, as_json: bool) -> int:
     from edgeforge.modelio import InspectionError, inspect_model  # noqa: PLC0415
 
@@ -726,7 +779,7 @@ def _schemas_export(directory: Path, *, check: bool) -> int:
     return 0
 
 
-_ACTIONS: dict[tuple[str, str], Callable[[argparse.Namespace], int]] = {
+_ACTIONS: dict[tuple[str, str | None], Callable[[argparse.Namespace], int]] = {
     ("schemas", "export"): lambda a: _schemas_export(a.dir, check=a.check),
     ("device", "discover"): lambda a: _device_discover(a.home, bench=a.bench),
     ("device", "check"): _device_check,
@@ -741,6 +794,7 @@ _ACTIONS: dict[tuple[str, str], Callable[[argparse.Namespace], int]] = {
     ("models", "validate"): lambda a: _models_validate(
         a.contract, a.model, a.samples, a.backend, a.device, as_json=a.json
     ),
+    ("doctor", None): _doctor,
     ("eval", "coco"): _eval_coco,
     ("data", "freeze-coco"): _data_freeze_coco,
     ("db", "upgrade"): lambda a: _db_upgrade(a.db),
@@ -756,7 +810,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     command = args.command
     action = getattr(args, f"{command}_command", None) if command else None
-    handler = _ACTIONS.get((command, action)) if action else None
+    handler = _ACTIONS.get((command, action)) if command else None
     if handler is None:
         # A command group without an action, or no command at all: show help, fail.
         parser.print_help(sys.stderr)
