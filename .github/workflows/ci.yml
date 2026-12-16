@@ -17,6 +17,8 @@ env:
   # Fail instead of silently re-resolving when uv.lock is out of date.
   UV_LOCKED: "1"
   PYTHONUTF8: "1"
+  # OpenVINO sends a usage event on import unless opted out (ADR 0029).
+  OPENVINO_TELEMETRY_OPTOUT: "1"
 
 jobs:
   lint:
