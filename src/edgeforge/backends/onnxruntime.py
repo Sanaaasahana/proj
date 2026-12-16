@@ -52,6 +52,18 @@ ORT_TYPES: Final[Mapping[str, str]] = {
     "tensor(string)": "str",
 }
 PROVIDER: Final = "CPUExecutionProvider"
+DISTRIBUTIONS: Final = ("onnxruntime", "onnxruntime-gpu")
+"""Packages that install the ``onnxruntime`` module; only one can be installed at a time."""
+
+
+def ort_version() -> str | None:
+    """Installed ONNX Runtime version, from package metadata (no import); None if absent."""
+    for distribution in DISTRIBUTIONS:
+        try:
+            return metadata.version(distribution)
+        except metadata.PackageNotFoundError:
+            continue
+    return None
 
 
 def _ort() -> Any:  # noqa: ANN401 - onnxruntime ships no type information
@@ -63,7 +75,12 @@ def _ort() -> Any:  # noqa: ANN401 - onnxruntime ships no type information
     return onnxruntime
 
 
-def _session(model_path: Path | str, threads: int = 0) -> Any:  # noqa: ANN401
+def session(
+    model: Path | str | bytes,
+    threads: int = 0,
+    providers: list[Any] | None = None,
+) -> Any:  # noqa: ANN401
+    """An inference session with EdgeForge's fixed settings, on ``providers`` (CPU)."""
     ort = _ort()
     options = ort.SessionOptions()
     options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
@@ -71,18 +88,56 @@ def _session(model_path: Path | str, threads: int = 0) -> Any:  # noqa: ANN401
     options.inter_op_num_threads = 1
     options.intra_op_num_threads = threads
     options.log_severity_level = 3  # errors only; warnings would flood stderr
+    source = model if isinstance(model, bytes) else str(model)
+    name = "the model" if isinstance(model, bytes) else Path(model).name
     try:
-        return ort.InferenceSession(str(model_path), sess_options=options, providers=[PROVIDER])
+        return ort.InferenceSession(source, sess_options=options, providers=providers or [PROVIDER])
     except Exception as exc:  # ONNX Runtime raises its own exception types
-        msg = f"ONNX Runtime cannot load {Path(model_path).name}: {exc}"
+        msg = f"ONNX Runtime cannot load {name}: {exc}"
         raise BackendError(msg) from exc
 
 
-def _tensors(items: Any) -> tuple[TensorInfo, ...]:  # noqa: ANN401
+def tensors(items: Any) -> tuple[TensorInfo, ...]:  # noqa: ANN401
+    """Session inputs or outputs as :class:`TensorInfo`."""
     return tuple(
         TensorInfo(item.name, ORT_TYPES.get(item.type, item.type), tuple(item.shape))
         for item in items
     )
+
+
+def run_once(loaded: Any, feeds: Mapping[str, Array], name: str) -> dict[str, Array]:  # noqa: ANN401
+    """One inference on a session; outputs by name."""
+    names = [o.name for o in loaded.get_outputs()]
+    try:
+        values = loaded.run(names, dict(feeds))
+    except Exception as exc:  # ONNX Runtime raises its own exception types
+        msg = f"ONNX Runtime failed to run {name}: {exc}"
+        raise BackendError(msg) from exc
+    return {n: np.asarray(value) for n, value in zip(names, values, strict=True)}
+
+
+def time_runs(loaded: Any, payload: Mapping[str, Any]) -> dict[str, Any]:  # noqa: ANN401
+    """Warm-up and timed runs of a loaded session, on seeded random inputs."""
+    feeds = random_inputs(
+        tensors(loaded.get_inputs()), payload["input_shapes"], int(payload["seed"])
+    )
+    for _ in range(int(payload["warmup_runs"])):
+        loaded.run(None, feeds)
+    latencies_ns: list[int] = []
+    loop_start = time.perf_counter_ns()
+    for _ in range(int(payload["measured_runs"])):
+        run_start = time.perf_counter_ns()
+        loaded.run(None, feeds)
+        latencies_ns.append(time.perf_counter_ns() - run_start)
+    loop_ns = time.perf_counter_ns() - loop_start
+    return {
+        "latencies_ns": latencies_ns,
+        "loop_ns": loop_ns,
+        # perf_counter_ns is system-wide monotonic on Linux and Windows, so the parent's
+        # thermal sampler can place its readings inside this window.
+        "loop_start_ns": loop_start,
+        "loop_end_ns": loop_start + loop_ns,
+    }
 
 
 class OnnxRuntimeBackend:
@@ -91,13 +146,11 @@ class OnnxRuntimeBackend:
     name = "onnxruntime"
     repeat_target = "edgeforge.backends.onnxruntime:measure_repeat"
     quantized_formats = frozenset({"qdq"})
+    converts_on_load = False
 
     def version(self) -> str | None:
-        """Installed onnxruntime version, read from package metadata (no import)."""
-        try:
-            return metadata.version("onnxruntime")
-        except metadata.PackageNotFoundError:
-            return None
+        """Installed ONNX Runtime version (CPU or GPU package), from metadata (no import)."""
+        return ort_version()
 
     def devices(self) -> tuple[str, ...]:
         """``CPU`` when ONNX Runtime is installed; other providers are other adapters."""
@@ -110,8 +163,8 @@ class OnnxRuntimeBackend:
 
     def inspect(self, model_path: Path) -> ModelIO:
         """Inputs and outputs as ONNX Runtime reads them (initializers are not inputs)."""
-        session = _session(model_path)
-        return ModelIO(_tensors(session.get_inputs()), _tensors(session.get_outputs()))
+        loaded = session(model_path)
+        return ModelIO(tensors(loaded.get_inputs()), tensors(loaded.get_outputs()))
 
     def compile(self, model_path: Path, device: str, precision: Precision, out_dir: Path) -> Path:
         """ONNX Runtime runs ONNX directly, so 'compilation' is the file itself.
@@ -123,20 +176,13 @@ class OnnxRuntimeBackend:
             msg = f"onnxruntime on CPU does not convert models to {precision.value} (yet)"
             raise UnsupportedError(msg)
         check_precision(self, device, precision, file_numerics(model_path))
-        _session(model_path)  # fail here, not at run time, if it cannot load
+        session(model_path)  # fail here, not at run time, if it cannot load
         return model_path
 
     def infer(self, model_path: Path, device: str, feeds: Mapping[str, Array]) -> dict[str, Array]:
         """One inference; outputs by name."""
         require_device(self, device)
-        session = _session(model_path)
-        names = [o.name for o in session.get_outputs()]
-        try:
-            values = session.run(names, dict(feeds))
-        except Exception as exc:  # ONNX Runtime raises its own exception types
-            msg = f"ONNX Runtime failed to run {model_path.name}: {exc}"
-            raise BackendError(msg) from exc
-        return {name: np.asarray(value) for name, value in zip(names, values, strict=True)}
+        return run_once(session(model_path), feeds, model_path.name)
 
     def check_repeat(self, report: Mapping[str, Any], device: str) -> None:
         """The repeat must have used the CPU provider and nothing else."""
@@ -149,29 +195,11 @@ def measure_repeat(payload: dict[str, Any]) -> dict[str, Any]:
     """Runner target: one repeat. Returns load time, per-run latencies and loop time."""
     ort = _ort()
     start = time.perf_counter_ns()
-    session = _session(payload["model_path"], int(payload["threads"] or 0))
+    loaded = session(payload["model_path"], int(payload["threads"] or 0))
     load_ns = time.perf_counter_ns() - start
-
-    feeds = random_inputs(
-        _tensors(session.get_inputs()), payload["input_shapes"], int(payload["seed"])
-    )
-    for _ in range(int(payload["warmup_runs"])):
-        session.run(None, feeds)
-    latencies_ns: list[int] = []
-    loop_start = time.perf_counter_ns()
-    for _ in range(int(payload["measured_runs"])):
-        run_start = time.perf_counter_ns()
-        session.run(None, feeds)
-        latencies_ns.append(time.perf_counter_ns() - run_start)
-    loop_ns = time.perf_counter_ns() - loop_start
     return {
         "runtime_version": ort.__version__,
-        "providers": session.get_providers(),
+        "providers": loaded.get_providers(),
         "load_ns": load_ns,
-        "latencies_ns": latencies_ns,
-        "loop_ns": loop_ns,
-        # perf_counter_ns is system-wide monotonic on Linux and Windows, so the parent's
-        # thermal sampler can place its readings inside this window.
-        "loop_start_ns": loop_start,
-        "loop_end_ns": loop_start + loop_ns,
+        **time_runs(loaded, payload),
     }

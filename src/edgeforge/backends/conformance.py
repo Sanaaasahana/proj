@@ -252,6 +252,10 @@ def case_identity(ctx: Context) -> None:
         backend.quantized_formats <= {"qdq"},
         f"unknown quantized formats {sorted(backend.quantized_formats)}",
     )
+    _expect(
+        isinstance(backend.converts_on_load, bool),
+        f"converts_on_load is {backend.converts_on_load!r}, not a bool",
+    )
     _expect(":" in backend.repeat_target, f"repeat_target {backend.repeat_target!r} is not a:b")
     _expect(backend.version() is not None, "version() is None although the suite is running")
     devices = backend.devices()

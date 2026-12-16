@@ -171,19 +171,40 @@ def check_openvino(backend: Backend | None = None) -> list[Check]:
         from edgeforge.backends.openvino import OpenVinoBackend  # noqa: PLC0415
 
         backend = OpenVinoBackend()
+    return check_backend(backend, "not installed (optional: edgeforge[openvino])")
+
+
+def check_nvidia_backends(backends: Sequence[Backend] | None = None) -> list[Check]:
+    """ONNX Runtime's CUDA and TensorRT providers (ADR 0035), when the GPU build is installed."""
+    if backends is None:
+        from edgeforge.backends.onnxruntime_gpu import (  # noqa: PLC0415
+            OnnxRuntimeCudaBackend,
+            OnnxRuntimeTensorRtBackend,
+        )
+
+        backends = (OnnxRuntimeCudaBackend(), OnnxRuntimeTensorRtBackend())
+    hint = "not installed (replace onnxruntime with 'onnxruntime-gpu[cuda,cudnn]')"
+    return [check for backend in backends for check in check_backend(backend, hint)]
+
+
+def check_backend(backend: Backend, not_installed: str) -> list[Check]:
+    """One check per device of an installed adapter, each running a test model."""
     version = backend.version()
     if version is None:
-        return [Check("openvino", Status.SKIP, "not installed (optional: edgeforge[openvino])")]
+        return [Check(backend.name, Status.SKIP, not_installed)]
     devices = backend.devices()
     if not devices:
-        return [Check("openvino", Status.FAIL, f"{version} installed but no device is usable")]
+        reason = getattr(backend, "unavailable_reason", lambda: None)()
+        detail = f"{version} installed but no device is usable"
+        return [Check(backend.name, Status.FAIL, detail + (f": {reason}" if reason else ""))]
+    name_prefix = backend.name
     checks = []
     x = np.linspace(-1, 1, 2 * 3 * 4 * 4, dtype=np.float32).reshape(2, 3, 4, 4)
     with tempfile.TemporaryDirectory(prefix="edgeforge-check-") as folder:
         model = Path(folder) / "relu.onnx"
         model.write_bytes(RELU_ONNX)
         for device in devices:
-            name = f"openvino {device}"
+            name = f"{name_prefix} {device}"
             try:
                 start = time.perf_counter()
                 y = backend.infer(model, device, {"x": x})["y"]
@@ -362,6 +383,7 @@ def run_access_checks(
     importer: Importer = importlib.import_module,
     which: Callable[[str], str | None] = shutil.which,
     openvino: Backend | None = None,
+    nvidia: Sequence[Backend] | None = None,
 ) -> AccessReport:
     """Every check, in report order."""
     current = sys.platform if system is None else system
@@ -373,6 +395,7 @@ def run_access_checks(
         check_architecture(platform.machine(), 8 if sys.maxsize > 2**32 else 4),
         check_onnxruntime(importer),
         *check_openvino(openvino),
+        *check_nvidia_backends(nvidia),
         check_eval_extra(importer),
         check_thermal(thermal, current),
         check_nvidia(run, has_nvidia_pci=nvidia_pci),

@@ -203,6 +203,7 @@ class OpenVinoBackend:
     name = "openvino"
     repeat_target = "edgeforge.backends.openvino:measure_repeat"
     quantized_formats = frozenset({"qdq"})
+    converts_on_load = True
 
     def version(self) -> str | None:
         """Installed openvino version, read from package metadata (no import)."""

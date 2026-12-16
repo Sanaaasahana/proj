@@ -52,3 +52,4 @@ was decided, why, and what would make us revisit it.
 | [0032](0032-compatibility-doctor.md) | Hardware Compatibility Doctor | Accepted |
 | [0033](0033-calibration-sets.md) | Calibration sets | Accepted |
 | [0034](0034-post-training-quantization.md) | Post-training quantization (FP16 and INT8) | Accepted |
+| [0035](0035-nvidia-backends-onnxruntime-cuda-tensorrt.md) | NVIDIA backends: ONNX Runtime CUDA and TensorRT providers | Accepted |

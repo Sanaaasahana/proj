@@ -36,6 +36,8 @@ edgeforge = "edgeforge.cli:main"
 [project.entry-points."edgeforge.backends"]
 onnxruntime = "edgeforge.backends.onnxruntime:OnnxRuntimeBackend"
 openvino = "edgeforge.backends.openvino:OpenVinoBackend"
+onnxruntime-cuda = "edgeforge.backends.onnxruntime_gpu:OnnxRuntimeCudaBackend"
+onnxruntime-tensorrt = "edgeforge.backends.onnxruntime_gpu:OnnxRuntimeTensorRtBackend"
 
 [dependency-groups]
 dev = [
