@@ -22,8 +22,6 @@ Sahana's laptop every heavy step must stay within bounded memory and time.
     calibration set (ADR 0033), per-channel weight scales by default
     (`--no-per-channel` for per-tensor). QDQ is the format ONNX Runtime, OpenVINO and
     TensorRT all read, so one INT8 file serves the CPU, Intel and NVIDIA backends.
-  - OpenVINO's own quantizer (NNCF) is not added: OpenVINO runs the QDQ file in int8
-    already, and a second tool would double the variants to evaluate.
 - **Preparing the model, in the child:**
   - graph inputs that are initializers (old exporters list every weight there) are
     dropped; the quantizer otherwise built a NanoDet-Plus graph that does not run;
@@ -81,3 +79,24 @@ Sahana's laptop every heavy step must stay within bounded memory and time.
   (`edgeforge data calibration`), then `edgeforge quantize --model-id ... --precision
   int8 --calibration ... --annotations ... --images ... --split ...`.
 - Benchmarks now start one extra short child per run (the inspection).
+
+## Alternatives considered
+
+- **OpenVINO's quantizer (NNCF).** OpenVINO already runs the QDQ file in int8, and a
+  second tool would double the variants to evaluate. Reconsider if OpenVINO-specific
+  accuracy recovery is needed.
+- **QOperator format** (QLinearConv and friends). Only ONNX Runtime runs it well;
+  QDQ is read by ONNX Runtime, OpenVINO and TensorRT.
+- **Dynamic quantization.** Meant for transformer-style matrix multiplications; for
+  convolutional detectors static calibration is the standard and is what the
+  calibration sets exist for.
+- **Labelling only, no stored-precision checks.** Cheaper, but a QDQ file benchmarked
+  as "fp32" would publish INT8 speed as FP32 speed.
+
+## Revisit when
+
+- A registry or custom model exceeds 2 GiB (external-data output is needed).
+- Accuracy deltas on COCO are too large for a model: try percentile or entropy
+  calibration, or keep sensitive layers in float (`nodes_to_exclude`).
+- ONNX Runtime fixes `CalibMaxIntermediateOutputs`, or its quantizer API changes.
+- Custom models need an accuracy delta: that needs a decoder from their I/O contract.
