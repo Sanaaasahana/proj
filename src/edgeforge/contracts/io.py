@@ -46,6 +46,7 @@ from edgeforge.contracts.benchmark import (
     upgrade_result_v1,
 )
 from edgeforge.contracts.deployment import DEPLOYMENT_SCHEMA_VERSION, DeploymentSpec
+from edgeforge.contracts.model_io import MODEL_IO_CONTRACT_SCHEMA_VERSION, ModelIOContract
 from edgeforge.contracts.passport import PASSPORT_SCHEMA_VERSION, ModelPassport
 from edgeforge.contracts.research import SPLIT_REGISTRY_SCHEMA_VERSION, SplitRegistry
 from edgeforge.contracts.zoo import MODEL_REGISTRY_SCHEMA_VERSION, ModelRegistry
@@ -199,6 +200,7 @@ _CONTRACTS: Final[dict[type[BaseModel], _ContractSpec]] = {
     ModelPassport: _ContractSpec(ModelPassport, PASSPORT_SCHEMA_VERSION, {}),
     SplitRegistry: _ContractSpec(SplitRegistry, SPLIT_REGISTRY_SCHEMA_VERSION, {}),
     ModelRegistry: _ContractSpec(ModelRegistry, MODEL_REGISTRY_SCHEMA_VERSION, {}),
+    ModelIOContract: _ContractSpec(ModelIOContract, MODEL_IO_CONTRACT_SCHEMA_VERSION, {}),
     **{
         message: _ContractSpec(message, AGENT_PROTOCOL_VERSION, {})
         for message in (

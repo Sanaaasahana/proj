@@ -61,6 +61,7 @@ def _load_fixture(path: Path) -> object:
         ("agent-heartbeat.json", "agent-heartbeat.v1.schema.json"),
         ("agent-heartbeat-ack.json", "agent-heartbeat-ack.v1.schema.json"),
         ("split-registry.yaml", "split-registry.v1.schema.json"),
+        ("model-io-contract.yaml", "model-io-contract.v1.schema.json"),
     ],
 )
 def test_fixtures_validate_against_committed_schema(fixture: str, schema_file: str) -> None:

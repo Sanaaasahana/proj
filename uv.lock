@@ -247,6 +247,7 @@ dependencies = [
     { name = "alembic" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "onnx" },
     { name = "psutil" },
     { name = "pydantic" },
     { name = "pyyaml" },
@@ -274,7 +275,6 @@ postgres = [
 dev = [
     { name = "jsonschema" },
     { name = "mypy" },
-    { name = "onnx" },
     { name = "onnxruntime" },
     { name = "opencv-python-headless" },
     { name = "openvino" },
@@ -294,6 +294,7 @@ dev = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.16" },
     { name = "numpy", specifier = ">=2.2" },
+    { name = "onnx", specifier = ">=1.23" },
     { name = "onnxruntime", marker = "extra == 'eval'", specifier = ">=1.32" },
     { name = "onnxruntime", marker = "extra == 'onnxruntime'", specifier = ">=1.32" },
     { name = "opencv-python-headless", marker = "extra == 'eval'", specifier = ">=4.12" },
@@ -311,7 +312,6 @@ provides-extras = ["eval", "onnxruntime", "openvino", "postgres"]
 dev = [
     { name = "jsonschema", specifier = ">=4.23" },
     { name = "mypy", specifier = ">=2.4" },
-    { name = "onnx", specifier = ">=1.23" },
     { name = "onnxruntime", specifier = ">=1.32" },
     { name = "opencv-python-headless", specifier = ">=4.12" },
     { name = "openvino", specifier = ">=2026.5" },

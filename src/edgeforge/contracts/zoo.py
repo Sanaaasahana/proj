@@ -209,7 +209,7 @@ class ModelEntry(ContractModel):
         if image is None:
             msg = f"image_input.tensor {self.image_input.tensor!r} is not one of the inputs"
             raise ValueError(msg)
-        _check_image_tensor(image, self.image_input.preprocessing)
+        check_image_tensor(image, self.image_input.preprocessing)
         output = next((t for t in self.outputs if t.name == self.detection_output.tensor), None)
         if output is None:
             msg = f"detection_output.tensor {self.detection_output.tensor!r} is not an output"
@@ -220,7 +220,7 @@ class ModelEntry(ContractModel):
         return self
 
 
-def _check_image_tensor(tensor: TensorSpec, pre: Preprocessing) -> None:
+def check_image_tensor(tensor: TensorSpec, pre: Preprocessing) -> None:
     channels = 1 if pre.color_order == "GRAY" else 3
     expected = (
         (1, channels, pre.resize_height, pre.resize_width)
@@ -297,17 +297,28 @@ class ModelRegistry(ContractModel):
 
 
 def _check_output_shape(model: ModelEntry, classes: int) -> None:
-    pre = model.image_input.preprocessing
-    decoder = model.detection_output.decoder
+    output = next(t for t in model.outputs if t.name == model.detection_output.tensor)
+    try:
+        check_detection_tensor(
+            output, model.image_input.preprocessing, model.detection_output.decoder, classes
+        )
+    except ValueError as exc:
+        msg = f"{model.id}: {exc}"
+        raise ValueError(msg) from exc
+
+
+def check_detection_tensor(
+    output: TensorSpec, pre: Preprocessing, decoder: Decoder, classes: int
+) -> None:
+    """Raise ValueError unless ``output`` has the shape ``decoder`` produces."""
     expected = (
         1,
         decoder.anchors(pre.resize_width, pre.resize_height),
         decoder.channels(classes),
     )
-    output = next(t for t in model.outputs if t.name == model.detection_output.tensor)
     if output.shape != expected:
         msg = (
-            f"{model.id}: output {output.name} is declared as {list(output.shape)}, but a "
+            f"output {output.name} is declared as {list(output.shape)}, but a "
             f"{decoder.kind} decoder over {pre.resize_width}x{pre.resize_height} with "
             f"{classes} classes produces {list(expected)}"
         )
@@ -316,9 +327,11 @@ def _check_output_shape(model: ModelEntry, classes: int) -> None:
 
 __all__ = [
     "MODEL_REGISTRY_SCHEMA_VERSION",
+    "Decoder",
     "DetectionOutput",
     "ImageInput",
     "Interpolation",
+    "LabelName",
     "LabelSet",
     "Letterbox",
     "LetterboxAnchor",
@@ -328,4 +341,6 @@ __all__ = [
     "NanoDetPlusDecoder",
     "ReportedAccuracy",
     "YoloxDecoder",
+    "check_detection_tensor",
+    "check_image_tensor",
 ]

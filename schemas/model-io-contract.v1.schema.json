@@ -1,0 +1,504 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:edgeforge:schema:model-io-contract.v1.schema.json",
+  "$defs": {
+    "CustomDetectionOutput": {
+      "additionalProperties": false,
+      "description": "How the raw output tensor becomes detections, with the labels inline.",
+      "properties": {
+        "tensor": {
+          "description": "Output tensor holding predictions.",
+          "minLength": 1,
+          "title": "Tensor",
+          "type": "string"
+        },
+        "decoder": {
+          "discriminator": {
+            "mapping": {
+              "nanodet_plus": "#/$defs/NanoDetPlusDecoder",
+              "yolox": "#/$defs/YoloxDecoder"
+            },
+            "propertyName": "kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/YoloxDecoder"
+            },
+            {
+              "$ref": "#/$defs/NanoDetPlusDecoder"
+            }
+          ],
+          "title": "Decoder"
+        },
+        "labels": {
+          "description": "Class names in the order of the model's class scores.",
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Labels",
+          "type": "array"
+        },
+        "nms_iou_threshold": {
+          "default": 0.65,
+          "description": "Per-class NMS IoU threshold the reference used.",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Nms Iou Threshold",
+          "type": "number"
+        }
+      },
+      "required": [
+        "tensor",
+        "decoder",
+        "labels"
+      ],
+      "title": "CustomDetectionOutput",
+      "type": "object"
+    },
+    "ExpectedDetection": {
+      "additionalProperties": false,
+      "description": "One detection the model is known to produce, in original image pixels.",
+      "properties": {
+        "label": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "box": {
+          "description": "x1, y1, x2, y2.",
+          "maxItems": 4,
+          "minItems": 4,
+          "prefixItems": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "minimum": 0,
+              "type": "number"
+            }
+          ],
+          "title": "Box",
+          "type": "array"
+        },
+        "score": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Score",
+          "type": "number"
+        }
+      },
+      "required": [
+        "label",
+        "box",
+        "score"
+      ],
+      "title": "ExpectedDetection",
+      "type": "object"
+    },
+    "GoldenSample": {
+      "additionalProperties": false,
+      "description": "An image and the detections the reference implementation produced on it.\n\nOnly detections scoring at least ``min_score`` are compared. Each expected\ndetection needs a detection of the same label with IoU at least ``min_iou`` and a\nscore within ``score_tolerance``; a detection scoring above\n``min_score + score_tolerance`` that matches nothing expected is a failure too.",
+      "properties": {
+        "image": {
+          "description": "Path of the image, relative to the samples folder; '/' separated.",
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Image",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "Lower-case hex SHA-256 digest with a 'sha256:' prefix.",
+          "examples": [
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "expected": {
+          "description": "May be empty: the model must then detect nothing above min_score.",
+          "items": {
+            "$ref": "#/$defs/ExpectedDetection"
+          },
+          "title": "Expected",
+          "type": "array"
+        },
+        "min_score": {
+          "default": 0.3,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Min Score",
+          "type": "number"
+        },
+        "min_iou": {
+          "default": 0.9,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Min Iou",
+          "type": "number"
+        },
+        "score_tolerance": {
+          "default": 0.05,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Score Tolerance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "image",
+        "sha256",
+        "expected"
+      ],
+      "title": "GoldenSample",
+      "type": "object"
+    },
+    "ImageInput": {
+      "additionalProperties": false,
+      "description": "How to turn one image into the model's input tensor.",
+      "properties": {
+        "tensor": {
+          "description": "Name of the input tensor that takes the image.",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Tensor",
+          "type": "string"
+        },
+        "preprocessing": {
+          "$ref": "#/$defs/Preprocessing"
+        },
+        "interpolation": {
+          "$ref": "#/$defs/Interpolation"
+        },
+        "letterbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Letterbox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Required when preprocessing.resize_mode is letterbox."
+        }
+      },
+      "required": [
+        "tensor",
+        "preprocessing",
+        "interpolation"
+      ],
+      "title": "ImageInput",
+      "type": "object"
+    },
+    "Interpolation": {
+      "description": "Resampling used when resizing the image.",
+      "enum": [
+        "bilinear",
+        "nearest"
+      ],
+      "title": "Interpolation",
+      "type": "string"
+    },
+    "Letterbox": {
+      "additionalProperties": false,
+      "description": "How a letterboxed image is padded: the fill value and where the image sits.",
+      "properties": {
+        "pad_value": {
+          "maximum": 255,
+          "minimum": 0,
+          "title": "Pad Value",
+          "type": "integer"
+        },
+        "anchor": {
+          "$ref": "#/$defs/LetterboxAnchor"
+        }
+      },
+      "required": [
+        "pad_value",
+        "anchor"
+      ],
+      "title": "Letterbox",
+      "type": "object"
+    },
+    "LetterboxAnchor": {
+      "description": "Where the resized image sits inside the padded input.",
+      "enum": [
+        "top_left",
+        "center"
+      ],
+      "title": "LetterboxAnchor",
+      "type": "string"
+    },
+    "NanoDetPlusDecoder": {
+      "additionalProperties": false,
+      "description": "NanoDet-Plus GFL head as exported by NanoDet's ``export_onnx.py``.\n\nThe output is ``[1, anchors, classes + 4 * (reg_max + 1)]``: sigmoid class scores,\nthen for each box side a distribution over ``0..reg_max`` (logits; softmax, then\nexpectation, times the stride gives the distance from the anchor point). Anchor\npoints sit at ``(x * stride, y * stride)`` on grids of ``ceil(size / stride)``.",
+      "properties": {
+        "kind": {
+          "const": "nanodet_plus",
+          "title": "Kind",
+          "type": "string"
+        },
+        "strides": {
+          "items": {
+            "maximum": 1024,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "minItems": 1,
+          "title": "Strides",
+          "type": "array"
+        },
+        "reg_max": {
+          "maximum": 64,
+          "minimum": 1,
+          "title": "Reg Max",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "strides",
+        "reg_max"
+      ],
+      "title": "NanoDetPlusDecoder",
+      "type": "object"
+    },
+    "Preprocessing": {
+      "additionalProperties": false,
+      "description": "How to turn an image into the model's input tensor.\n\nPixel values are transformed as ``(pixel * scale - mean) / std`` per channel.",
+      "properties": {
+        "layout": {
+          "enum": [
+            "NCHW",
+            "NHWC"
+          ],
+          "title": "Layout",
+          "type": "string"
+        },
+        "color_order": {
+          "enum": [
+            "RGB",
+            "BGR",
+            "GRAY"
+          ],
+          "title": "Color Order",
+          "type": "string"
+        },
+        "resize_width": {
+          "minimum": 1,
+          "title": "Resize Width",
+          "type": "integer"
+        },
+        "resize_height": {
+          "minimum": 1,
+          "title": "Resize Height",
+          "type": "integer"
+        },
+        "resize_mode": {
+          "$ref": "#/$defs/ResizeMode"
+        },
+        "scale": {
+          "description": "Multiplier applied first, e.g. 1/255.",
+          "exclusiveMinimum": 0,
+          "title": "Scale",
+          "type": "number"
+        },
+        "mean": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Mean",
+          "type": "array"
+        },
+        "std": {
+          "items": {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "title": "Std",
+          "type": "array"
+        }
+      },
+      "required": [
+        "layout",
+        "color_order",
+        "resize_width",
+        "resize_height",
+        "resize_mode",
+        "scale",
+        "mean",
+        "std"
+      ],
+      "title": "Preprocessing",
+      "type": "object"
+    },
+    "ResizeMode": {
+      "description": "How an image is fitted to the model's input size.",
+      "enum": [
+        "letterbox",
+        "stretch",
+        "center_crop"
+      ],
+      "title": "ResizeMode",
+      "type": "string"
+    },
+    "Task": {
+      "description": "Vision tasks supported in v1.",
+      "enum": [
+        "image_classification",
+        "object_detection"
+      ],
+      "title": "Task",
+      "type": "string"
+    },
+    "TensorSpec": {
+      "additionalProperties": false,
+      "description": "One model input or output.",
+      "properties": {
+        "name": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "dtype": {
+          "$ref": "#/$defs/TensorType"
+        },
+        "shape": {
+          "description": "Dimensions; a name such as 'batch' marks a dynamic dimension.",
+          "items": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+                "type": "string"
+              }
+            ]
+          },
+          "title": "Shape",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "dtype",
+        "shape"
+      ],
+      "title": "TensorSpec",
+      "type": "object"
+    },
+    "TensorType": {
+      "description": "Element types of model inputs and outputs.",
+      "enum": [
+        "float32",
+        "float16",
+        "bfloat16",
+        "int64",
+        "int32",
+        "int8",
+        "uint8",
+        "bool"
+      ],
+      "title": "TensorType",
+      "type": "string"
+    },
+    "YoloxDecoder": {
+      "additionalProperties": false,
+      "description": "YOLOX head exported without in-graph decoding.\n\nThe output is ``[1, anchors, 5 + classes]``: per grid cell, box offsets\n``(dx, dy, log w, log h)`` in stride units, then objectness and class scores that\nare already sigmoid-activated. Centre = ``(grid + d) * stride``; size =\n``exp(log) * stride``; score = objectness x class score.",
+      "properties": {
+        "kind": {
+          "const": "yolox",
+          "title": "Kind",
+          "type": "string"
+        },
+        "strides": {
+          "items": {
+            "maximum": 1024,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "minItems": 1,
+          "title": "Strides",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "strides"
+      ],
+      "title": "YoloxDecoder",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "What a custom detection model takes, returns and must reproduce.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "task": {
+      "$ref": "#/$defs/Task"
+    },
+    "inputs": {
+      "items": {
+        "$ref": "#/$defs/TensorSpec"
+      },
+      "minItems": 1,
+      "title": "Inputs",
+      "type": "array"
+    },
+    "outputs": {
+      "items": {
+        "$ref": "#/$defs/TensorSpec"
+      },
+      "minItems": 1,
+      "title": "Outputs",
+      "type": "array"
+    },
+    "image_input": {
+      "$ref": "#/$defs/ImageInput"
+    },
+    "detection_output": {
+      "$ref": "#/$defs/CustomDetectionOutput"
+    },
+    "golden_samples": {
+      "description": "At least one, or preprocessing errors go unnoticed.",
+      "items": {
+        "$ref": "#/$defs/GoldenSample"
+      },
+      "minItems": 1,
+      "title": "Golden Samples",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "task",
+    "inputs",
+    "outputs",
+    "image_input",
+    "detection_output",
+    "golden_samples"
+  ],
+  "title": "ModelIOContract",
+  "type": "object"
+}
