@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import platform
 import sys
 import uuid
@@ -156,7 +157,9 @@ def _add_device_commands(commands: argparse._SubParsersAction[argparse.ArgumentP
 
 
 def _add_models_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    models = commands.add_parser("models", help="List, download and check the curated models.")
+    models = commands.add_parser(
+        "models", help="Curated models, and checks for your own ONNX models."
+    )
     models_commands = models.add_subparsers(dest="models_command", metavar="ACTION")
     models_commands.add_parser("list", help="Print the curated models as a table.")
     for name, text in (
@@ -171,6 +174,27 @@ def _add_models_commands(commands: argparse._SubParsersAction[argparse.ArgumentP
             default=None,
             help="Model cache directory (default: EDGEFORGE_CACHE_DIR or the per-user cache).",
         )
+    inspect = models_commands.add_parser(
+        "inspect",
+        help="Check an untrusted ONNX file in a sandboxed child process and summarise it.",
+    )
+    inspect.add_argument("model", type=Path, help="The ONNX file.")
+    inspect.add_argument("--json", action="store_true", help="Print JSON instead of text.")
+    validate = models_commands.add_parser(
+        "validate",
+        help="Check a custom ONNX model against its I/O contract and golden samples.",
+    )
+    validate.add_argument("contract", type=Path, help="The model's I/O contract (YAML or JSON).")
+    validate.add_argument("model", type=Path, help="The ONNX file.")
+    validate.add_argument(
+        "--samples",
+        type=Path,
+        default=None,
+        help="Folder the golden sample paths are relative to (default: the contract's).",
+    )
+    validate.add_argument("--backend", default="onnxruntime", help="Backend to run samples on.")
+    validate.add_argument("--device", default="CPU", help="Backend device (default: CPU).")
+    validate.add_argument("--json", action="store_true", help="Print JSON instead of text.")
 
 
 def _add_eval_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -443,6 +467,60 @@ def _models_list() -> int:
     return 0
 
 
+def _models_inspect(model: Path, *, as_json: bool) -> int:
+    from edgeforge.modelio import InspectionError, inspect_model  # noqa: PLC0415
+
+    try:
+        summary = inspect_model(model)
+    except InspectionError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if as_json:
+        print(json.dumps(summary.to_json(), indent=2))
+        return 0
+    print(f"{model.name}: ONNX IR {summary.ir_version}, opsets {summary.opsets}")
+    if summary.producer:
+        print(f"  producer: {summary.producer}")
+    for kind, tensors in (("input", summary.inputs), ("output", summary.outputs)):
+        for t in tensors:
+            dims = ", ".join("?" if d is None else str(d) for d in t.shape)
+            print(f"  {kind} {t.name}: {t.dtype} [{dims}]")
+    for f in summary.external_files:
+        print(f"  external data {f.location}: {f.tensors} tensor(s), {f.size_bytes} bytes used")
+    for domain in summary.nonstandard_domains:
+        print(f"  note: uses {domain} operators (ONNX Runtime only)")
+    return 0
+
+
+def _models_validate(
+    contract_path: Path,
+    model: Path,
+    samples: Path | None,
+    backend_name: str,
+    device: str,
+    *,
+    as_json: bool,
+) -> int:
+    from edgeforge.backends import BackendError, get_backend  # noqa: PLC0415
+    from edgeforge.contracts.io import ContractError, load_file  # noqa: PLC0415
+    from edgeforge.contracts.model_io import ModelIOContract  # noqa: PLC0415
+    from edgeforge.modelio import validate_custom_model  # noqa: PLC0415
+
+    try:
+        contract = load_file(ModelIOContract, contract_path)
+        backend = get_backend(backend_name)
+    except (ContractError, OSError, BackendError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    folder = samples if samples is not None else contract_path.parent
+    report = validate_custom_model(contract, model, folder, backend=backend, device=device)
+    if as_json:
+        print(json.dumps(report.to_json(), indent=2))
+    else:
+        print("\n".join(report.lines()))
+    return 0 if report.passed else 1
+
+
 def _models_fetch(ids: Sequence[str], cache_dir: Path | None, *, check: bool) -> int:
     from edgeforge.zoo import (  # noqa: PLC0415
         DownloadError,
@@ -604,6 +682,10 @@ _ACTIONS: dict[tuple[str, str], Callable[[argparse.Namespace], int]] = {
     ("models", "list"): lambda _a: _models_list(),
     ("models", "fetch"): lambda a: _models_fetch(a.ids, a.cache_dir, check=False),
     ("models", "check"): lambda a: _models_fetch(a.ids, a.cache_dir, check=True),
+    ("models", "inspect"): lambda a: _models_inspect(a.model, as_json=a.json),
+    ("models", "validate"): lambda a: _models_validate(
+        a.contract, a.model, a.samples, a.backend, a.device, as_json=a.json
+    ),
     ("eval", "coco"): _eval_coco,
     ("data", "freeze-coco"): _data_freeze_coco,
     ("db", "upgrade"): lambda a: _db_upgrade(a.db),

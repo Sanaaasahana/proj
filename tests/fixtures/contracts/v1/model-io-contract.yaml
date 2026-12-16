@@ -1,0 +1,43 @@
+# A custom 64x64 YOLOX-style detector with two classes (see tests/modelio).
+schema_version: 1
+task: object_detection
+inputs:
+  - name: images
+    dtype: float32
+    shape: [1, 3, 64, 64]
+outputs:
+  - name: output
+    dtype: float32
+    shape: [1, 4, 7]
+image_input:
+  tensor: images
+  preprocessing:
+    layout: NCHW
+    color_order: BGR
+    resize_width: 64
+    resize_height: 64
+    resize_mode: letterbox
+    scale: 1.0
+    mean: [0.0, 0.0, 0.0]
+    std: [1.0, 1.0, 1.0]
+  interpolation: bilinear
+  letterbox:
+    pad_value: 114
+    anchor: top_left
+detection_output:
+  tensor: output
+  decoder:
+    kind: yolox
+    strides: [32]
+  labels: [cat, dog]
+  nms_iou_threshold: 0.65
+golden_samples:
+  - image: samples/dog.png
+    sha256: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    expected:
+      - label: dog
+        box: [16.0, 16.0, 48.0, 48.0]
+        score: 0.9
+    min_score: 0.3
+    min_iou: 0.9
+    score_tolerance: 0.05
