@@ -11,7 +11,7 @@ to in writing.
 | [`hypothesis-status.md`](hypothesis-status.md) | Status, protocol and results of each hypothesis | Updated as work proceeds; the only place status changes go. |
 | [`protocols/`](protocols/) | One frozen protocol per experiment: data, workloads, sample sizes, seeds, metrics, stopping criteria, analysis | Committed before the experiment runs; never edited, same hash pin. |
 | `split-registry.yaml` | Frozen dataset splits and the held-out devices and model families | Committed before any predictor is trained. Added with the first frozen COCO subsets. Loading it fails if any sample appears in two splits. |
-| `notes/<topic>.md` | One literature note per component | Names the closest prior work and what EdgeForge claims differently. Drafted in Phases 1 to 3, updated before each experiment. |
+| [`notes/`](notes/) | One literature note per component | Names the closest prior work and what EdgeForge claims differently. Drafted in Phases 1 to 3, updated before each experiment. |
 
 ## Dataset splits
 
