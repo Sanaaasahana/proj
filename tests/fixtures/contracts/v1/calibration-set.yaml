@@ -1,0 +1,38 @@
+schema_version: 1
+calibration_id: sha256:030f20dd7700cdabbb322244623d7d2f923babc892e4b7ccbaf1c744df0a4a4d
+dataset: coco-val2017-a
+split_digest: sha256:7967425629da4b0f071a263be743682fc5447e218447f600d64a429253410c18
+image_input:
+  tensor: images
+  preprocessing:
+    layout: NCHW
+    color_order: BGR
+    resize_width: 32
+    resize_height: 32
+    resize_mode: letterbox
+    scale: 1.0
+    mean:
+    - 0.0
+    - 0.0
+    - 0.0
+    std:
+    - 1.0
+    - 1.0
+    - 1.0
+  interpolation: bilinear
+  letterbox:
+    pad_value: 114
+    anchor: top_left
+preprocessing_digest: sha256:5ee6442ceba6d76e7f8864691f6fea80c05c8242b84ec2e8be4a844b65f138c6
+tensor: images
+shape:
+- 2
+- 3
+- 32
+- 32
+dtype: float32
+samples:
+- sha256:15e3d4e2c54e1eaed782b99cba81a508615e53075bb4924e5515455aa38ae645
+- sha256:35770248f0165fc618d2ea2cd971c1d35669dfefbae021114cd2520b577e53f2
+data_file: inputs.npy
+data_sha256: sha256:4c5d6cd392a1107da8d977abcfa0631a8f7eeb3578273cec7fde59fce637fbf7
