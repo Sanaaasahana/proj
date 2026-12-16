@@ -89,7 +89,11 @@ def test_report_lists_failures(tmp_path: Path) -> None:
     report = run_conformance(_WrongOutputs(), "cpu", tmp_path / "work")
     assert report.device == "CPU"
     assert [r.name for r in report.results] == list(CASES)
-    assert {r.name for r in report.failures} == {"infer_fp32", "compile_each_precision"}
+    assert {r.name for r in report.failures} == {
+        "infer_fp32",
+        "compile_each_precision",
+        "runs_prequantized",
+    }
     with pytest.raises(ConformanceError, match="infer_fp32: relu: y differs"):
         report.raise_for_failures()
 

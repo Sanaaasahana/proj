@@ -12,6 +12,7 @@ import pytest
 from onnx import TensorProto, helper
 
 from edgeforge.backends import get_backend
+from edgeforge.backends.conformance import QDQ_AFFINE_ONNX
 from edgeforge.cli import main
 from edgeforge.contracts.benchmark import Precision
 from edgeforge.contracts.hardware import HardwareStatusReport
@@ -78,7 +79,31 @@ def test_backend_problems(
 def test_int8_fix_mentions_quantization(tmp_path: Path) -> None:
     result = diagnose(matmul_model(tmp_path / "m"), "onnxruntime", precision=Precision.INT8)
     (finding,) = [f for f in result.findings if f.code == "precision_unsupported"]
-    assert "post-training quantization" in finding.fix
+    assert "quantized first" in finding.message
+    assert "edgeforge quantize" in finding.fix
+
+
+def _qdq(tmp_path: Path) -> Path:
+    path = tmp_path / "q" / "model.onnx"
+    path.parent.mkdir()
+    path.write_bytes(QDQ_AFFINE_ONNX)
+    return path
+
+
+def test_quantized_model_runs_as_int8(tmp_path: Path) -> None:
+    result = diagnose(_qdq(tmp_path), "onnxruntime", precision=Precision.INT8)
+    assert result.trial_ran
+    assert result.verdict is not Verdict.WILL_NOT_RUN, result.findings
+    assert "precision_unsupported" not in _codes(result)
+
+
+def test_quantized_model_is_refused_at_fp32(tmp_path: Path) -> None:
+    result = diagnose(_qdq(tmp_path), "onnxruntime")
+    assert result.verdict is Verdict.WILL_NOT_RUN
+    (finding,) = [f for f in result.findings if f.code == "precision_unsupported"]
+    assert "already quantized (qdq)" in finding.message
+    assert "int8" in finding.fix
+    assert not result.trial_ran
 
 
 def test_unsupported_operator_on_onnxruntime(tmp_path: Path) -> None:

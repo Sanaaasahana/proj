@@ -85,6 +85,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_models_commands(commands)
     _add_eval_commands(commands)
     _add_doctor_command(commands)
+    _add_quantize_command(commands)
 
     db = commands.add_parser("db", help="Manage the job database.")
     db_commands = db.add_subparsers(dest="db_command", metavar="ACTION")
@@ -198,6 +199,54 @@ def _add_doctor_command(commands: argparse._SubParsersAction[argparse.ArgumentPa
     doctor.add_argument("--json", action="store_true", help="Print JSON instead of text.")
 
 
+def _add_quantize_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    quantize = commands.add_parser(
+        "quantize",
+        help="Make an FP16 or INT8 model from an FP32 ONNX model, with a record of how.",
+        description=(
+            "FP16 converts the weights; INT8 is static QDQ quantization calibrated on a "
+            "calibration set (`edgeforge data calibration`). Runs in a child process under "
+            "time and memory limits, and writes <out stem>.quantization.yaml next to the "
+            "model. With --annotations and --images (registry models only), both models "
+            "are scored on the same images and the AP change is recorded."
+        ),
+    )
+    source = quantize.add_mutually_exclusive_group(required=True)
+    source.add_argument("--model-id", default=None, help="Registry model id.")
+    source.add_argument("--model", type=Path, default=None, help="Your own FP32 ONNX file.")
+    quantize.add_argument(
+        "--contract", type=Path, default=None, help="I/O contract of --model (needed for int8)."
+    )
+    quantize.add_argument("--precision", required=True, choices=["fp16", "int8"])
+    quantize.add_argument("--calibration", type=Path, default=None, help="Calibration set folder.")
+    quantize.add_argument("--out", type=Path, required=True, help="Output .onnx file.")
+    quantize.add_argument(
+        "--no-per-channel", action="store_true", help="One weight scale per tensor (int8)."
+    )
+    quantize.add_argument(
+        "--reduce-range",
+        action="store_true",
+        help="7-bit weights (int8), for x86 CPUs without VNNI, which can saturate otherwise.",
+    )
+    quantize.add_argument(
+        "--memory-mb", type=int, default=4096, help="Memory limit per child (default 4096)."
+    )
+    quantize.add_argument(
+        "--timeout-s", type=float, default=1800.0, help="Time limit per child (default 1800)."
+    )
+    quantize.add_argument("--cache-dir", type=Path, default=None, help="Model cache directory.")
+    quantize.add_argument("--annotations", type=Path, default=None, help="instances_*.json file.")
+    quantize.add_argument("--images", type=Path, default=None, help="Directory of the images.")
+    quantize.add_argument("--split-registry", type=Path, default=None, help="Split registry file.")
+    quantize.add_argument(
+        "--split", default=None, metavar="DATASET/ROLE", help="e.g. coco-val2017-a/tuning"
+    )
+    quantize.add_argument("--limit", type=int, default=None, help="Only the first N images.")
+    quantize.add_argument(
+        "--threads", type=int, default=0, help="ONNX Runtime threads (0: half the cores)."
+    )
+
+
 def _add_models_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     models = commands.add_parser(
         "models", help="Curated models, and checks for your own ONNX models."
@@ -262,6 +311,33 @@ def _add_eval_commands(commands: argparse._SubParsersAction[argparse.ArgumentPar
     coco.add_argument("--threads", type=int, default=0, help="ONNX Runtime threads (0: default).")
     coco.add_argument("--cache-dir", type=Path, default=None, help="Model cache directory.")
     coco.add_argument("--out", type=Path, default=None, help="Also write the JSON here.")
+    quantized = eval_commands.add_parser(
+        "quantized",
+        help="Score a model from `edgeforge quantize` and its FP32 source; record the AP change.",
+        description=(
+            "Both models are scored on the same images, each in a child process under "
+            "limits, and the result is added to the model's .quantization.yaml record."
+        ),
+    )
+    quantized.add_argument("model", type=Path, help="The FP16 or INT8 .onnx file.")
+    quantized.add_argument("--model-id", required=True, help="Registry model it was made from.")
+    quantized.add_argument("--images", type=Path, required=True, help="Directory of the images.")
+    quantized.add_argument("--annotations", type=Path, required=True, help="instances_*.json file.")
+    quantized.add_argument("--split-registry", type=Path, default=None, help="Split registry file.")
+    quantized.add_argument(
+        "--split", default=None, metavar="DATASET/ROLE", help="e.g. coco-val2017-a/tuning"
+    )
+    quantized.add_argument("--limit", type=int, default=None, help="Only the first N images.")
+    quantized.add_argument(
+        "--threads", type=int, default=0, help="ONNX Runtime threads (0: half the cores)."
+    )
+    quantized.add_argument("--cache-dir", type=Path, default=None, help="Model cache directory.")
+    quantized.add_argument(
+        "--memory-mb", type=int, default=4096, help="Memory limit per child (default 4096)."
+    )
+    quantized.add_argument(
+        "--timeout-s", type=float, default=3600.0, help="Time limit per child (default 3600)."
+    )
 
     data = commands.add_parser(
         "data", help="Freeze datasets into the split registry; build calibration sets."
@@ -825,6 +901,162 @@ def _data_calibration(args: argparse.Namespace) -> int:
     return 0
 
 
+_MIN_CHILD_MEMORY_MB = 256
+
+
+def _quantize(args: argparse.Namespace) -> int:  # noqa: PLR0911 - one exit per refusal
+    from edgeforge.contracts.benchmark import Precision  # noqa: PLC0415
+    from edgeforge.contracts.io import ContractError, dump_document, load_file  # noqa: PLC0415
+    from edgeforge.contracts.model_io import ModelIOContract  # noqa: PLC0415
+    from edgeforge.contracts.zoo import ImageInput  # noqa: PLC0415
+    from edgeforge.quantize import (  # noqa: PLC0415
+        QuantizationError,
+        compare_accuracy,
+        quantize_model,
+        record_path,
+        write_record,
+    )
+    from edgeforge.runner import Limits  # noqa: PLC0415
+    from edgeforge.zoo import (  # noqa: PLC0415
+        DownloadError,
+        IntegrityError,
+        default_cache_dir,
+        fetch_model,
+        load_registry,
+    )
+
+    evaluate = args.annotations is not None or args.images is not None
+    if evaluate and (args.annotations is None or args.images is None):
+        print("error: --annotations and --images go together", file=sys.stderr)
+        return 1
+    if evaluate and args.model_id is None:
+        print("error: accuracy needs a registry model (--model-id) to decode", file=sys.stderr)
+        return 1
+    if args.memory_mb < _MIN_CHILD_MEMORY_MB or args.timeout_s <= 0:
+        print(
+            f"error: --memory-mb must be at least {_MIN_CHILD_MEMORY_MB} and --timeout-s positive",
+            file=sys.stderr,
+        )
+        return 1
+    limits = Limits(timeout_s=args.timeout_s, memory_bytes=args.memory_mb * 1024**2)
+    registry = load_registry()
+    entry = None
+    try:
+        if args.model_id is not None:
+            entry = registry.model(args.model_id)
+            if entry is None:
+                print(f"error: unknown model {args.model_id!r}", file=sys.stderr)
+                return 1
+            source = fetch_model(entry, args.cache_dir or default_cache_dir())
+            image_input: ImageInput | None = entry.image_input
+        else:
+            source = args.model
+            image_input = (
+                load_file(ModelIOContract, args.contract).image_input
+                if args.contract is not None
+                else None
+            )
+        precision = Precision(args.precision)
+        record = quantize_model(
+            source,
+            args.out,
+            precision,
+            calibration_dir=args.calibration,
+            image_input=image_input,
+            per_channel=not args.no_per_channel,
+            reduce_range=args.reduce_range,
+            limits=limits,
+        )
+        print(f"wrote {args.out} ({record.output_sha256})", file=sys.stderr)
+        if evaluate and entry is not None:  # --annotations needs --model-id, checked above
+            print("scoring the FP32 and the reduced model ...", file=sys.stderr)
+            record = compare_accuracy(
+                record,
+                entry,
+                registry.labels(entry.detection_output.labels),
+                fp32_path=source,
+                reduced_path=args.out,
+                annotations=args.annotations,
+                images_dir=args.images,
+                split_registry=args.split_registry,
+                split=args.split,
+                limit=args.limit,
+                threads=args.threads,
+                limits=Limits(
+                    timeout_s=max(args.timeout_s, 3600), memory_bytes=limits.memory_bytes
+                ),
+            )
+            write_record(record, record_path(args.out))
+    except QuantizationError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        if args.out.exists():
+            print(
+                f"{args.out} and its record are kept; retry the scoring with "
+                "`edgeforge eval quantized`",
+                file=sys.stderr,
+            )
+        return 1
+    except (ContractError, DownloadError, IntegrityError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(dump_document(record, "yaml"), end="")
+    return 0
+
+
+def _eval_quantized(args: argparse.Namespace) -> int:
+    from edgeforge.contracts.io import ContractError, dump_document, load_file  # noqa: PLC0415
+    from edgeforge.contracts.quantization import QuantizationRecord  # noqa: PLC0415
+    from edgeforge.quantize import (  # noqa: PLC0415
+        QuantizationError,
+        compare_accuracy,
+        record_path,
+        write_record,
+    )
+    from edgeforge.runner import Limits  # noqa: PLC0415
+    from edgeforge.zoo import (  # noqa: PLC0415
+        DownloadError,
+        IntegrityError,
+        default_cache_dir,
+        fetch_model,
+        load_registry,
+    )
+
+    if args.memory_mb < _MIN_CHILD_MEMORY_MB or args.timeout_s <= 0:
+        print(
+            f"error: --memory-mb must be at least {_MIN_CHILD_MEMORY_MB} and --timeout-s positive",
+            file=sys.stderr,
+        )
+        return 1
+    registry = load_registry()
+    entry = registry.model(args.model_id)
+    if entry is None:
+        print(f"error: unknown model {args.model_id!r}", file=sys.stderr)
+        return 1
+    try:
+        record = load_file(QuantizationRecord, record_path(args.model))
+        source = fetch_model(entry, args.cache_dir or default_cache_dir())
+        record = compare_accuracy(
+            record,
+            entry,
+            registry.labels(entry.detection_output.labels),
+            fp32_path=source,
+            reduced_path=args.model,
+            annotations=args.annotations,
+            images_dir=args.images,
+            split_registry=args.split_registry,
+            split=args.split,
+            limit=args.limit,
+            threads=args.threads,
+            limits=Limits(timeout_s=args.timeout_s, memory_bytes=args.memory_mb * 1024**2),
+        )
+        write_record(record, record_path(args.model))
+    except (QuantizationError, ContractError, DownloadError, IntegrityError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(dump_document(record, "yaml"), end="")
+    return 0
+
+
 def _schemas_export(directory: Path, *, check: bool) -> int:
     # Imported here so `edgeforge --version` does not pay for importing Pydantic.
     from edgeforge.contracts.schema import stale_schema_files, write_schema_files  # noqa: PLC0415
@@ -861,6 +1093,8 @@ _ACTIONS: dict[tuple[str, str | None], Callable[[argparse.Namespace], int]] = {
         a.contract, a.model, a.samples, a.backend, a.device, as_json=a.json
     ),
     ("doctor", None): _doctor,
+    ("quantize", None): _quantize,
+    ("eval", "quantized"): _eval_quantized,
     ("eval", "coco"): _eval_coco,
     ("data", "freeze-coco"): _data_freeze_coco,
     ("data", "calibration"): _data_calibration,

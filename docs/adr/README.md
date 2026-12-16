@@ -51,3 +51,4 @@ was decided, why, and what would make us revisit it.
 | [0031](0031-hardware-status-records.md) | Hardware status records | Accepted |
 | [0032](0032-compatibility-doctor.md) | Hardware Compatibility Doctor | Accepted |
 | [0033](0033-calibration-sets.md) | Calibration sets | Accepted |
+| [0034](0034-post-training-quantization.md) | Post-training quantization (FP16 and INT8) | Accepted |

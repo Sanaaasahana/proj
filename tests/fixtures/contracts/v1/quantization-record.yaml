@@ -1,0 +1,27 @@
+schema_version: 1
+precision: int8
+method: onnxruntime-static-qdq
+source_sha256: sha256:3f7c3a5b0c1d2e4f5061728394a5b6c7d8e9f00112233445566778899aabbccd
+output_sha256: sha256:0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9
+int8:
+  calibration_id: sha256:5d41402abc4b2a76b9719d911017c592aeef1a2b3c4d5e6f708192a3b4c5d6e7
+  calibration_samples: 256
+  per_channel: true
+  reduce_range: false
+  activation_type: int8
+  weight_type: int8
+  symmetric: true
+  calibrate_method: minmax
+tool: onnxruntime 1.32.0
+edgeforge_version: 0.1.0
+created_at: "2026-12-16T12:00:00Z"
+accuracy:
+  metric: coco_box_ap
+  model_id: yolox-nano
+  split: coco2017/tuning
+  annotations_sha256: sha256:113a836d90195ee1f884e704da6304dfaaecff1f023f49b6ca93c4aaae470268
+  images: 1000
+  limited: false
+  fp32: 0.25
+  reduced: 0.234375
+  delta: -0.015625

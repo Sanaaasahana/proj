@@ -21,10 +21,10 @@ runtime calls them, so results compare across backends.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Final, Protocol, runtime_checkable
 
 import numpy as np
 from numpy.typing import NDArray
@@ -75,6 +75,10 @@ class Backend(Protocol):
     repeat_target: str
     """Runner target ``module:function`` that runs one benchmark repeat."""
 
+    quantized_formats: frozenset[str]
+    """Pre-quantized ONNX formats the runtime executes as they are, e.g. ``{"qdq"}``
+    (QuantizeLinear/DequantizeLinear pairs from post-training quantization)."""
+
     def version(self) -> str | None:
         """Installed runtime version, or None when it is not installed."""
         ...
@@ -122,6 +126,143 @@ def require_device(backend: Backend, device: str) -> str:
         msg = f"{backend.name} cannot use device {device!r} here (available: {shown})"
         raise UnsupportedError(msg)
     return wanted
+
+
+QDQ_OPERATORS: Final = frozenset(
+    {
+        "QuantizeLinear",
+        "DequantizeLinear",
+        "com.microsoft::QuantizeLinear",
+        "com.microsoft::DequantizeLinear",
+    }
+)
+"""Operators of the QDQ format: float operators between quantize/dequantize pairs."""
+QOPERATOR_OPERATORS: Final = frozenset(
+    {
+        "ConvInteger",
+        "DynamicQuantizeLinear",
+        "MatMulInteger",
+        "QLinearConv",
+        "QLinearMatMul",
+        "com.microsoft::DynamicQuantizeLSTM",
+        "com.microsoft::DynamicQuantizeMatMul",
+        "com.microsoft::MatMulIntegerToFloat",
+        "com.microsoft::QAttention",
+        "com.microsoft::QGemm",
+        "com.microsoft::QLinearAdd",
+        "com.microsoft::QLinearAveragePool",
+        "com.microsoft::QLinearConcat",
+        "com.microsoft::QLinearConv",
+        "com.microsoft::QLinearGlobalAveragePool",
+        "com.microsoft::QLinearLeakyRelu",
+        "com.microsoft::QLinearMul",
+        "com.microsoft::QLinearReduceMean",
+        "com.microsoft::QLinearSigmoid",
+        "com.microsoft::QLinearSoftmax",
+        "com.microsoft::QLinearWhere",
+    }
+)
+"""Integer operators of ONNX Runtime's QOperator format and of dynamic quantization."""
+
+
+def quantization_format(operators: Iterable[str]) -> str | None:
+    """``qoperator``, ``qdq`` or None (a float model), from the model's operator names.
+
+    Names are as :class:`edgeforge.modelio.inspect.OnnxSummary` counts them:
+    ``op_type`` for the standard domain, ``domain::op_type`` otherwise. Any integer
+    operator makes the model ``qoperator``, even when it also has QDQ pairs.
+    """
+    names = set(operators)
+    if names & QOPERATOR_OPERATORS:
+        return "qoperator"
+    if names & QDQ_OPERATORS:
+        return "qdq"
+    return None
+
+
+FLOAT_WEIGHT_TYPES: Final = {
+    "float32": Precision.FP32,
+    "float16": Precision.FP16,
+    "bfloat16": Precision.BF16,
+}
+"""Stored float element types (NumPy names) and the precision a model stored in them has."""
+
+
+def weight_precision(weight_elements: Mapping[str, int]) -> Precision:
+    """The float type most of a model's float weights are stored in; FP32 if it has none.
+
+    ``weight_elements`` counts stored tensor elements by NumPy type name.
+    """
+    floats = {
+        FLOAT_WEIGHT_TYPES[name]: count
+        for name, count in weight_elements.items()
+        if name in FLOAT_WEIGHT_TYPES and count > 0
+    }
+    if not floats:
+        return Precision.FP32
+    # Ties go to FP32, so a model is never called reduced-precision on a coin flip.
+    return max(floats, key=lambda p: (floats[p], p is Precision.FP32))
+
+
+@dataclass(frozen=True, slots=True)
+class Numerics:
+    """How a model file stores its numbers, which fixes the precisions it may run at."""
+
+    quantization: str | None = None
+    """``qdq``, ``qoperator``, or None for a float model."""
+    weights: Precision = Precision.FP32
+    """Storage type of the float weights; FP16 for a model converted to half precision."""
+
+
+def check_precision(
+    backend: Backend, device: str, precision: Precision, numerics: Numerics = Numerics()
+) -> None:
+    """:class:`UnsupportedError` unless ``backend`` can run the model at ``precision``.
+
+    An FP32 model runs at the precisions the adapter converts to
+    (:meth:`Backend.precisions`). A model already reduced is fixed at that precision: a
+    quantized one runs only as INT8, on adapters listing its format; one stored in FP16
+    (or BF16) runs only at that precision, where the adapter offers it. Anything else
+    would label a benchmark with a precision the model did not run at.
+    """
+    wanted = require_device(backend, device)
+    quantization = numerics.quantization
+    if quantization is not None:
+        if precision is not Precision.INT8:
+            msg = f"the model is already quantized ({quantization}); run it as int8"
+            raise UnsupportedError(msg)
+        if quantization not in backend.quantized_formats:
+            shown = ", ".join(sorted(backend.quantized_formats)) or "none"
+            msg = f"{backend.name} does not run {quantization}-quantized models (runs: {shown})"
+            raise UnsupportedError(msg)
+        return
+    stored = numerics.weights
+    if stored is not Precision.FP32 and precision is not stored:
+        msg = f"the model stores {stored.value} weights; run it as {stored.value}"
+        raise UnsupportedError(msg)
+    if precision not in backend.precisions(wanted):
+        msg = f"{backend.name} on {wanted} does not offer {precision.value}"
+        if precision is Precision.INT8:
+            msg += "; INT8 needs a model quantized first (edgeforge quantize)"
+        raise UnsupportedError(msg)
+
+
+def file_numerics(model_path: Path) -> Numerics:
+    """:class:`Numerics` of an ONNX file, read in this process.
+
+    For adapters, which open the file in this process anyway; use
+    :func:`edgeforge.modelio.inspect.inspect_model` on untrusted files elsewhere.
+    Files that are not ONNX (an OpenVINO IR records its precision itself) count as FP32.
+    """
+    if Path(model_path).suffix.lower() != ".onnx":
+        return Numerics()
+    # Imported here: edgeforge.modelio.inspect imports this module.
+    from edgeforge.modelio.inspect import InspectionError, inspect_in_process  # noqa: PLC0415
+
+    try:
+        return inspect_in_process(Path(model_path)).numerics
+    except InspectionError as exc:
+        raise BackendError(str(exc)) from exc
 
 
 def numpy_dtype(name: str) -> np.dtype[Any]:

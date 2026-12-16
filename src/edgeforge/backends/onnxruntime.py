@@ -28,6 +28,8 @@ from edgeforge.backends.base import (
     ModelIO,
     TensorInfo,
     UnsupportedError,
+    check_precision,
+    file_numerics,
     require_device,
 )
 from edgeforge.backends.inputs import random_inputs
@@ -88,6 +90,7 @@ class OnnxRuntimeBackend:
 
     name = "onnxruntime"
     repeat_target = "edgeforge.backends.onnxruntime:measure_repeat"
+    quantized_formats = frozenset({"qdq"})
 
     def version(self) -> str | None:
         """Installed onnxruntime version, read from package metadata (no import)."""
@@ -111,11 +114,15 @@ class OnnxRuntimeBackend:
         return ModelIO(_tensors(session.get_inputs()), _tensors(session.get_outputs()))
 
     def compile(self, model_path: Path, device: str, precision: Precision, out_dir: Path) -> Path:
-        """ONNX Runtime runs ONNX directly, so FP32 'compilation' is the file itself."""
+        """ONNX Runtime runs ONNX directly, so 'compilation' is the file itself.
+
+        That is FP32 for a float model, and INT8 for a QDQ-quantized one (ADR 0034).
+        """
         require_device(self, device)
-        if precision is not Precision.FP32:
+        if precision not in {Precision.FP32, Precision.INT8}:
             msg = f"onnxruntime on CPU does not convert models to {precision.value} (yet)"
             raise UnsupportedError(msg)
+        check_precision(self, device, precision, file_numerics(model_path))
         _session(model_path)  # fail here, not at run time, if it cannot load
         return model_path
 

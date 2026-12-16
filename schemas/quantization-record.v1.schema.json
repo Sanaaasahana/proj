@@ -1,0 +1,247 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:edgeforge:schema:quantization-record.v1.schema.json",
+  "$defs": {
+    "AccuracyComparison": {
+      "additionalProperties": false,
+      "description": "The FP32 source and the reduced model scored on the same images.",
+      "properties": {
+        "metric": {
+          "const": "coco_box_ap",
+          "description": "COCO box AP averaged over IoU .5:.95.",
+          "title": "Metric",
+          "type": "string"
+        },
+        "model_id": {
+          "description": "Registry model whose decoder scored both.",
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+          "title": "Model Id",
+          "type": "string"
+        },
+        "split": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Frozen split, e.g. coco2017/tuning.",
+          "title": "Split"
+        },
+        "annotations_sha256": {
+          "description": "Lower-case hex SHA-256 digest with a 'sha256:' prefix.",
+          "examples": [
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Annotations Sha256",
+          "type": "string"
+        },
+        "images": {
+          "minimum": 1,
+          "title": "Images",
+          "type": "integer"
+        },
+        "limited": {
+          "description": "Only the first images of the split were used: a quick check, not a result.",
+          "title": "Limited",
+          "type": "boolean"
+        },
+        "fp32": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Fp32",
+          "type": "number"
+        },
+        "reduced": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Reduced",
+          "type": "number"
+        },
+        "delta": {
+          "description": "reduced - fp32; negative is a loss.",
+          "title": "Delta",
+          "type": "number"
+        }
+      },
+      "required": [
+        "metric",
+        "model_id",
+        "split",
+        "annotations_sha256",
+        "images",
+        "limited",
+        "fp32",
+        "reduced",
+        "delta"
+      ],
+      "title": "AccuracyComparison",
+      "type": "object"
+    },
+    "Int8Settings": {
+      "additionalProperties": false,
+      "description": "Static post-training quantization to QDQ with ONNX Runtime.",
+      "properties": {
+        "calibration_id": {
+          "description": "The calibration set used (ADR 0033).",
+          "examples": [
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Calibration Id",
+          "type": "string"
+        },
+        "calibration_samples": {
+          "minimum": 1,
+          "title": "Calibration Samples",
+          "type": "integer"
+        },
+        "per_channel": {
+          "description": "Weight scales per output channel.",
+          "title": "Per Channel",
+          "type": "boolean"
+        },
+        "reduce_range": {
+          "description": "Weights in 7 bits (x86 without VNNI).",
+          "title": "Reduce Range",
+          "type": "boolean"
+        },
+        "activation_type": {
+          "const": "int8",
+          "title": "Activation Type",
+          "type": "string"
+        },
+        "weight_type": {
+          "const": "int8",
+          "title": "Weight Type",
+          "type": "string"
+        },
+        "symmetric": {
+          "const": true,
+          "description": "All zero points are 0.",
+          "title": "Symmetric",
+          "type": "boolean"
+        },
+        "calibrate_method": {
+          "const": "minmax",
+          "title": "Calibrate Method",
+          "type": "string"
+        }
+      },
+      "required": [
+        "calibration_id",
+        "calibration_samples",
+        "per_channel",
+        "reduce_range",
+        "activation_type",
+        "weight_type",
+        "symmetric",
+        "calibrate_method"
+      ],
+      "title": "Int8Settings",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One reduced-precision model and how it was made.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "precision": {
+      "enum": [
+        "fp16",
+        "int8"
+      ],
+      "title": "Precision",
+      "type": "string"
+    },
+    "method": {
+      "enum": [
+        "onnxruntime-float16",
+        "onnxruntime-static-qdq"
+      ],
+      "title": "Method",
+      "type": "string"
+    },
+    "source_sha256": {
+      "description": "The FP32 ONNX model it was made from.",
+      "examples": [
+        "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Source Sha256",
+      "type": "string"
+    },
+    "output_sha256": {
+      "description": "Lower-case hex SHA-256 digest with a 'sha256:' prefix.",
+      "examples": [
+        "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Output Sha256",
+      "type": "string"
+    },
+    "int8": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Int8Settings"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Present exactly for INT8."
+    },
+    "tool": {
+      "description": "Quantization tool and version.",
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Tool",
+      "type": "string"
+    },
+    "edgeforge_version": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Edgeforge Version",
+      "type": "string"
+    },
+    "created_at": {
+      "description": "ISO 8601 timestamp with a time zone; stored in UTC.",
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "accuracy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AccuracyComparison"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "schema_version",
+    "precision",
+    "method",
+    "source_sha256",
+    "output_sha256",
+    "tool",
+    "edgeforge_version",
+    "created_at"
+  ],
+  "title": "QuantizationRecord",
+  "type": "object"
+}

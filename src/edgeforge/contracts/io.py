@@ -50,6 +50,7 @@ from edgeforge.contracts.deployment import DEPLOYMENT_SCHEMA_VERSION, Deployment
 from edgeforge.contracts.hardware import HARDWARE_STATUS_SCHEMA_VERSION, HardwareStatusReport
 from edgeforge.contracts.model_io import MODEL_IO_CONTRACT_SCHEMA_VERSION, ModelIOContract
 from edgeforge.contracts.passport import PASSPORT_SCHEMA_VERSION, ModelPassport
+from edgeforge.contracts.quantization import QUANTIZATION_RECORD_SCHEMA_VERSION, QuantizationRecord
 from edgeforge.contracts.research import SPLIT_REGISTRY_SCHEMA_VERSION, SplitRegistry
 from edgeforge.contracts.zoo import MODEL_REGISTRY_SCHEMA_VERSION, ModelRegistry
 
@@ -203,6 +204,7 @@ _CONTRACTS: Final[dict[type[BaseModel], _ContractSpec]] = {
     SplitRegistry: _ContractSpec(SplitRegistry, SPLIT_REGISTRY_SCHEMA_VERSION, {}),
     ModelRegistry: _ContractSpec(ModelRegistry, MODEL_REGISTRY_SCHEMA_VERSION, {}),
     CalibrationSet: _ContractSpec(CalibrationSet, CALIBRATION_SET_SCHEMA_VERSION, {}),
+    QuantizationRecord: _ContractSpec(QuantizationRecord, QUANTIZATION_RECORD_SCHEMA_VERSION, {}),
     HardwareStatusReport: _ContractSpec(HardwareStatusReport, HARDWARE_STATUS_SCHEMA_VERSION, {}),
     ModelIOContract: _ContractSpec(ModelIOContract, MODEL_IO_CONTRACT_SCHEMA_VERSION, {}),
     **{
