@@ -48,3 +48,4 @@ was decided, why, and what would make us revisit it.
 | [0028](0028-backend-adapter-interface.md) | Backend adapter interface and conformance suite | Accepted |
 | [0029](0029-openvino-backend.md) | OpenVINO backend for Intel CPUs and GPUs | Accepted |
 | [0030](0030-custom-model-io-contract-and-sandboxed-inspection.md) | Custom model I/O contract and sandboxed inspection | Accepted |
+| [0031](0031-hardware-status-records.md) | Hardware status records | Accepted |

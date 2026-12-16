@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:edgeforge:schema:hardware-status.v1.schema.json",
+  "$defs": {
+    "ConformanceEvidence": {
+      "additionalProperties": false,
+      "description": "Which conformance cases ran, and how each ended.",
+      "properties": {
+        "run_at": {
+          "description": "ISO 8601 timestamp with a time zone; stored in UTC.",
+          "format": "date-time",
+          "title": "Run At",
+          "type": "string"
+        },
+        "passed": {
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Passed",
+          "type": "array"
+        },
+        "failed": {
+          "default": [],
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Failed",
+          "type": "array"
+        },
+        "skipped": {
+          "default": [],
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Skipped",
+          "type": "array"
+        }
+      },
+      "required": [
+        "run_at",
+        "passed"
+      ],
+      "title": "ConformanceEvidence",
+      "type": "object"
+    },
+    "HardwareStatus": {
+      "description": "How far EdgeForge can rely on one backend and device pair.",
+      "enum": [
+        "supported",
+        "untested",
+        "discovered",
+        "unsupported"
+      ],
+      "title": "HardwareStatus",
+      "type": "string"
+    },
+    "HardwareStatusEntry": {
+      "additionalProperties": false,
+      "description": "One backend and device pair, or one accelerator without an adapter.",
+      "properties": {
+        "hardware": {
+          "description": "What the device is, e.g. the CPU or GPU model.",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Hardware",
+          "type": "string"
+        },
+        "backend": {
+          "anyOf": [
+            {
+              "description": "Lower-case identifier: letters, digits, '_', '.', '-'; at most 64.",
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Adapter name; None for hardware no adapter covers.",
+          "title": "Backend"
+        },
+        "device": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The backend's device name.",
+          "title": "Device"
+        },
+        "runtime_version": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Runtime Version"
+        },
+        "status": {
+          "$ref": "#/$defs/HardwareStatus"
+        },
+        "reason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConformanceEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "hardware",
+        "status",
+        "reason"
+      ],
+      "title": "HardwareStatusEntry",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Every entry for one machine at one time.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "fingerprint_id": {
+      "description": "Lower-case hex SHA-256 digest with a 'sha256:' prefix.",
+      "examples": [
+        "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Fingerprint Id",
+      "type": "string"
+    },
+    "hostname": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Hostname",
+      "type": "string"
+    },
+    "generated_at": {
+      "description": "ISO 8601 timestamp with a time zone; stored in UTC.",
+      "format": "date-time",
+      "title": "Generated At",
+      "type": "string"
+    },
+    "edgeforge_version": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Edgeforge Version",
+      "type": "string"
+    },
+    "entries": {
+      "items": {
+        "$ref": "#/$defs/HardwareStatusEntry"
+      },
+      "title": "Entries",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "fingerprint_id",
+    "hostname",
+    "generated_at",
+    "edgeforge_version",
+    "entries"
+  ],
+  "title": "HardwareStatusReport",
+  "type": "object"
+}

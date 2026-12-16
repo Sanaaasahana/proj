@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "fingerprint_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "hostname": "lab-laptop",
+  "generated_at": "2026-12-16T12:00:00Z",
+  "edgeforge_version": "0.1.0",
+  "entries": [
+    {
+      "hardware": "11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz",
+      "backend": "openvino",
+      "device": "CPU",
+      "runtime_version": "2026.5.1",
+      "status": "supported",
+      "reason": "conformance suite passed (8 cases)",
+      "evidence": {
+        "run_at": "2026-12-16T11:59:00Z",
+        "passed": ["identity", "inspect", "infer_fp32", "compile_each_precision", "unknown_device", "invalid_models", "benchmark_repeat"],
+        "failed": [],
+        "skipped": ["unsupported_precision"]
+      }
+    },
+    {
+      "hardware": "GPU",
+      "backend": "openvino",
+      "device": "GPU",
+      "runtime_version": "2026.5.1",
+      "status": "untested",
+      "reason": "runtime installed and device present; conformance suite not run",
+      "evidence": null
+    },
+    {
+      "hardware": "NPU hailo",
+      "backend": null,
+      "device": null,
+      "runtime_version": null,
+      "status": "discovered",
+      "reason": "no EdgeForge adapter yet; check: Hailo-8 at 0000:01:00.0 (driver hailo_pci 4.20.0)",
+      "evidence": null
+    }
+  ]
+}
