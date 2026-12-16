@@ -26,6 +26,7 @@ dependencies = [
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.2"]
 onnxruntime = ["onnxruntime>=1.32"]
+eval = ["onnxruntime>=1.32", "opencv-python-headless>=4.12"]
 
 [project.scripts]
 edgeforge = "edgeforge.cli:main"
@@ -44,6 +45,8 @@ dev = [
     "scipy-stubs>=1.17.1.5",
     "onnxruntime>=1.32",
     "onnx>=1.23",
+    "opencv-python-headless>=4.12",
+    "pycocotools>=2.0.10",
 ]
 
 [build-system]
@@ -83,8 +86,8 @@ plugins = ["pydantic.mypy"]
 files = ["src", "tests"]
 
 [[tool.mypy.overrides]]
-# onnxruntime ships no type information.
-module = ["onnxruntime", "onnxruntime.*"]
+# onnxruntime and pycocotools ship no type information.
+module = ["onnxruntime", "onnxruntime.*", "pycocotools", "pycocotools.*"]
 ignore_missing_imports = true
 
 [tool.pydantic-mypy]

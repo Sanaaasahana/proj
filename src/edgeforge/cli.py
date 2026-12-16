@@ -100,6 +100,7 @@ def build_parser() -> argparse.ArgumentParser:
     bench_run.add_argument("--out", type=Path, default=None, help="Also write the result here.")
 
     _add_models_commands(commands)
+    _add_eval_commands(commands)
 
     db = commands.add_parser("db", help="Manage the job database.")
     db_commands = db.add_subparsers(dest="db_command", metavar="ACTION")
@@ -154,6 +155,58 @@ def _add_models_commands(commands: argparse._SubParsersAction[argparse.ArgumentP
             default=None,
             help="Model cache directory (default: EDGEFORGE_CACHE_DIR or the per-user cache).",
         )
+
+
+def _add_eval_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    evaluate = commands.add_parser("eval", help="Measure model accuracy on a dataset.")
+    eval_commands = evaluate.add_subparsers(dest="eval_command", metavar="ACTION")
+    coco = eval_commands.add_parser(
+        "coco",
+        help="Run a registry model over COCO images and print box AP/AR as JSON.",
+        description=(
+            "Detect on each image (in image id order), then score with the COCO box "
+            "metrics. Use --split to evaluate only a frozen split; --limit is for quick "
+            "checks and is not a reportable result."
+        ),
+    )
+    coco.add_argument("model_id", help="Registry model id (see `edgeforge models list`).")
+    coco.add_argument("--images", type=Path, required=True, help="Directory of the images.")
+    coco.add_argument("--annotations", type=Path, required=True, help="instances_*.json file.")
+    coco.add_argument("--split-registry", type=Path, default=None, help="Split registry file.")
+    coco.add_argument(
+        "--split", default=None, metavar="DATASET/ROLE", help="e.g. coco-val2017-a/final_test"
+    )
+    coco.add_argument("--limit", type=int, default=None, help="Only the first N selected images.")
+    coco.add_argument("--threads", type=int, default=0, help="ONNX Runtime threads (0: default).")
+    coco.add_argument("--cache-dir", type=Path, default=None, help="Model cache directory.")
+    coco.add_argument("--out", type=Path, default=None, help="Also write the JSON here.")
+
+    data = commands.add_parser("data", help="Freeze datasets into the split registry.")
+    data_commands = data.add_subparsers(dest="data_command", metavar="ACTION")
+    freeze = data_commands.add_parser(
+        "freeze-coco",
+        help="Hash every annotated COCO image and add content-hashed splits to the registry.",
+    )
+    freeze.add_argument("--images", type=Path, required=True, help="Directory of the images.")
+    freeze.add_argument("--annotations", type=Path, required=True, help="instances_*.json file.")
+    freeze.add_argument("--name", required=True, help="Dataset name, e.g. coco-val2017-a.")
+    freeze.add_argument(
+        "--salt", required=True, help="Fixed salt that makes the split reproducible."
+    )
+    freeze.add_argument(
+        "--source", required=True, help="Where the images came from, with archive hashes."
+    )
+    freeze.add_argument(
+        "--fractions",
+        default="calibration=0.1,tuning=0.2,final_test=0.7",
+        help="Split fractions summing to 1 (default: %(default)s).",
+    )
+    freeze.add_argument(
+        "--registry",
+        type=Path,
+        default=Path("docs/research/split-registry.yaml"),
+        help="Split registry file to add to (default: %(default)s).",
+    )
 
 
 def _add_db_argument(parser: argparse.ArgumentParser) -> None:
@@ -371,6 +424,104 @@ def _models_fetch(ids: Sequence[str], cache_dir: Path | None, *, check: bool) ->
     return 1 if failed else 0
 
 
+def _eval_coco(args: argparse.Namespace) -> int:
+    import json  # noqa: PLC0415
+
+    from edgeforge.contracts.io import ContractError, load_file  # noqa: PLC0415
+    from edgeforge.contracts.research import SplitRegistry, SplitRole  # noqa: PLC0415
+    from edgeforge.eval.coco import EvaluationError  # noqa: PLC0415
+    from edgeforge.eval.coco_data import load_annotations  # noqa: PLC0415
+    from edgeforge.eval.coco_run import evaluate_model  # noqa: PLC0415
+    from edgeforge.zoo import (  # noqa: PLC0415
+        DownloadError,
+        IntegrityError,
+        default_cache_dir,
+        fetch_model,
+        load_registry,
+    )
+
+    registry = load_registry()
+    entry = registry.model(args.model_id)
+    if entry is None:
+        print(f"error: unknown model {args.model_id}", file=sys.stderr)
+        return 1
+    if (args.split is None) != (args.split_registry is None):
+        print("error: --split and --split-registry go together", file=sys.stderr)
+        return 1
+
+    def progress(done: int, total: int) -> None:
+        if done % 250 == 0 or done == total:
+            print(f"{done}/{total} images", file=sys.stderr)
+
+    try:
+        samples = None
+        if args.split is not None:
+            dataset_name, _, role = args.split.partition("/")
+            splits = load_file(SplitRegistry, args.split_registry)
+            dataset = splits.dataset(dataset_name)
+            split = dataset.split(SplitRole(role)) if dataset is not None else None
+            if split is None:
+                print(f"error: no split {args.split} in {args.split_registry}", file=sys.stderr)
+                return 1
+            samples = frozenset(split.samples)
+        model_path = fetch_model(entry, args.cache_dir or default_cache_dir())
+        result = evaluate_model(
+            entry,
+            registry.labels(entry.detection_output.labels),
+            model_path,
+            load_annotations(args.annotations),
+            args.images,
+            samples=samples,
+            split_name=args.split,
+            limit=args.limit,
+            threads=args.threads,
+            progress=progress,
+        )
+    except (
+        ContractError,
+        EvaluationError,
+        DownloadError,
+        IntegrityError,
+        OSError,
+        ValueError,
+    ) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    text = json.dumps(result.to_json(), indent=2) + "\n"
+    if args.out is not None:
+        args.out.write_text(text, encoding="utf-8")
+    print(text, end="")
+    return 0
+
+
+def _data_freeze_coco(args: argparse.Namespace) -> int:
+    from edgeforge.contracts.io import ContractError  # noqa: PLC0415
+    from edgeforge.eval.coco import EvaluationError  # noqa: PLC0415
+    from edgeforge.eval.coco_data import load_annotations  # noqa: PLC0415
+    from edgeforge.eval.coco_subsets import add_dataset, freeze_coco, parse_fractions  # noqa: PLC0415
+
+    try:
+        annotations = load_annotations(args.annotations)
+        dataset = freeze_coco(
+            annotations,
+            args.images,
+            name=args.name,
+            source=f"{args.source} (annotations {annotations.sha256})",
+            salt=args.salt,
+            fractions=parse_fractions(args.fractions),
+        )
+        add_dataset(args.registry, dataset)
+    except (ContractError, EvaluationError, OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    for split in dataset.splits:
+        print(
+            f"{dataset.name}/{split.role.value}: {len(split.samples)} images, digest {split.digest}"
+        )
+    print(f"added to {args.registry}")
+    return 0
+
+
 def _schemas_export(directory: Path, *, check: bool) -> int:
     # Imported here so `edgeforge --version` does not pay for importing Pydantic.
     from edgeforge.contracts.schema import stale_schema_files, write_schema_files  # noqa: PLC0415
@@ -400,6 +551,8 @@ _ACTIONS: dict[tuple[str, str], Callable[[argparse.Namespace], int]] = {
     ("models", "list"): lambda _a: _models_list(),
     ("models", "fetch"): lambda a: _models_fetch(a.ids, a.cache_dir, check=False),
     ("models", "check"): lambda a: _models_fetch(a.ids, a.cache_dir, check=True),
+    ("eval", "coco"): _eval_coco,
+    ("data", "freeze-coco"): _data_freeze_coco,
     ("db", "upgrade"): lambda a: _db_upgrade(a.db),
     ("jobs", "submit"): _jobs_submit,
     ("jobs", "show"): lambda a: _jobs_show(a.db, a.job_id),
