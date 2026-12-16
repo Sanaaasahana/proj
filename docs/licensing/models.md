@@ -27,4 +27,4 @@ release page.
   ever publishes different terms for its weights, this matrix and the registry must
   be updated before the models are offered to users.
 - Vendor SDK licences (Hailo, Axelera, DeepX, EdgeCortix, TensorRT) are tracked
-  separately in `docs/licensing/sdks.md`, added with the hardware access checks.
+  separately in [`sdks.md`](sdks.md).

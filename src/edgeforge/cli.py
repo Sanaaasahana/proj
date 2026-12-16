@@ -51,27 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Write nothing; exit 1 if any file is missing or out of date.",
     )
 
-    device = commands.add_parser("device", help="Inspect this machine as an agent sees it.")
-    device_commands = device.add_subparsers(dest="device_command", metavar="ACTION")
-    discover = device_commands.add_parser(
-        "discover",
-        help="Print this machine's fingerprint and hardware inventory as JSON.",
-        description=(
-            "Print the device fingerprint plus the PCI/USB inventory and any warnings. "
-            "Creates the agent's machine id on first use."
-        ),
-    )
-    discover.add_argument(
-        "--home",
-        type=Path,
-        default=None,
-        help="Agent state directory holding the machine id (default: per-user state dir).",
-    )
-    discover.add_argument(
-        "--bench",
-        action="store_true",
-        help="Also run about a second of CPU microbenchmarks (matmul, memory copy).",
-    )
+    _add_device_commands(commands)
 
     bench = commands.add_parser("bench", help="Run benchmark manifests on this machine.")
     bench_commands = bench.add_subparsers(dest="bench_command", metavar="ACTION")
@@ -137,6 +117,42 @@ def build_parser() -> argparse.ArgumentParser:
     )
     agent_run.add_argument("--once", action="store_true", help="Exit after one job.")
     return parser
+
+
+def _add_device_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    device = commands.add_parser("device", help="Inspect this machine as an agent sees it.")
+    device_commands = device.add_subparsers(dest="device_command", metavar="ACTION")
+    discover = device_commands.add_parser(
+        "discover",
+        help="Print this machine's fingerprint and hardware inventory as JSON.",
+        description=(
+            "Print the device fingerprint plus the PCI/USB inventory and any warnings. "
+            "Creates the agent's machine id on first use."
+        ),
+    )
+    discover.add_argument(
+        "--home",
+        type=Path,
+        default=None,
+        help="Agent state directory holding the machine id (default: per-user state dir).",
+    )
+    discover.add_argument(
+        "--bench",
+        action="store_true",
+        help="Also run about a second of CPU microbenchmarks (matmul, memory copy).",
+    )
+
+    check = device_commands.add_parser(
+        "check",
+        help="Check what EdgeForge can use here: runtime, GPU, NPUs, sensors, disk.",
+        description=(
+            "Run the hardware access checks and print one line per check "
+            "(ok, warn, fail, skip). Exit status 1 if any check fails."
+        ),
+    )
+    check.add_argument("--home", type=Path, default=None, help="Agent state directory.")
+    check.add_argument("--cache-dir", type=Path, default=None, help="Model cache directory.")
+    check.add_argument("--json", action="store_true", help="Print the full report as JSON.")
 
 
 def _add_models_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -339,6 +355,42 @@ def _bench_run(
         out.write_text(text, encoding="utf-8")
     print(text, end="")
     return 0
+
+
+def _device_check(args: argparse.Namespace) -> int:
+    import json  # noqa: PLC0415
+
+    from edgeforge.agent.access import run_access_checks  # noqa: PLC0415
+    from edgeforge.agent.fingerprint import DiscoveryError, discover, run_command  # noqa: PLC0415
+    from edgeforge.agent.identity import (  # noqa: PLC0415
+        MachineIdError,
+        default_agent_home,
+        load_or_create_machine_id,
+    )
+    from edgeforge.benchmark.thermal import default_thermal_source  # noqa: PLC0415
+    from edgeforge.zoo import default_cache_dir  # noqa: PLC0415
+
+    try:
+        discovery = discover(load_or_create_machine_id(args.home or default_agent_home()))
+    except (DiscoveryError, MachineIdError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    report = run_access_checks(
+        discovery,
+        thermal=default_thermal_source(),
+        cache_dir=args.cache_dir or default_cache_dir(),
+        run=run_command,
+    )
+    if args.json:
+        print(json.dumps(report.to_json(), indent=2, ensure_ascii=False))
+    else:
+        fingerprint = discovery.fingerprint
+        print(f"{fingerprint.hostname}: {fingerprint.cpu.model}, {fingerprint.os.name}")
+        for line in report.lines():
+            print(line)
+        for warning in discovery.warnings:
+            print(f"note: {warning}")
+    return 1 if report.failed else 0
 
 
 def _device_discover(home: Path | None, *, bench: bool) -> int:
@@ -545,6 +597,7 @@ def _schemas_export(directory: Path, *, check: bool) -> int:
 _ACTIONS: dict[tuple[str, str], Callable[[argparse.Namespace], int]] = {
     ("schemas", "export"): lambda a: _schemas_export(a.dir, check=a.check),
     ("device", "discover"): lambda a: _device_discover(a.home, bench=a.bench),
+    ("device", "check"): _device_check,
     ("bench", "run"): lambda a: _bench_run(
         a.manifest, a.model, timeout=a.timeout, memory_mb=a.memory_mb, out=a.out
     ),

@@ -377,3 +377,32 @@ def test_stop_ends_run_forever(plane: Plane, tmp_path: Path) -> None:
     agent.stop()
     thread.join(10)
     assert not thread.is_alive()
+
+
+def test_no_heartbeats_start_after_stop(plane: Plane, tmp_path: Path) -> None:
+    agent = _agent(plane, tmp_path)
+    agent.stop()
+    agent.start_heartbeats()
+    assert agent._heartbeat_thread is None
+
+
+def test_concurrent_stops_join_the_heartbeat_thread_once(plane: Plane, tmp_path: Path) -> None:
+    # Regression: stop() from the caller and from run()'s finally used to race, and a
+    # stop() between creating and starting the heartbeat thread joined an unstarted one.
+    agent = _agent(plane, tmp_path)
+    agent.start_heartbeats()
+    errors: list[BaseException] = []
+
+    def stop() -> None:
+        try:
+            agent.stop()
+        except BaseException as exc:  # recorded for the assertion
+            errors.append(exc)
+
+    stoppers = [threading.Thread(target=stop) for _ in range(8)]
+    for thread in stoppers:
+        thread.start()
+    for thread in stoppers:
+        thread.join(10)
+    assert errors == []
+    assert agent._heartbeat_thread is None

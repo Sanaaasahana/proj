@@ -205,12 +205,16 @@ class Agent:
 
     def start_heartbeats(self) -> None:
         """Send heartbeats on a daemon thread until :meth:`stop`."""
-        if self._heartbeat_thread is not None:
-            return
-        self._heartbeat_thread = threading.Thread(
-            target=self._heartbeat_loop, name="agent-heartbeat", daemon=True
-        )
-        self._heartbeat_thread.start()
+        # Under the lock, and started before it is published, so a concurrent stop()
+        # never sees a thread it cannot join (or misses one that is about to run).
+        with self._lock:
+            if self._heartbeat_thread is not None or self._stop.is_set():
+                return
+            thread = threading.Thread(
+                target=self._heartbeat_loop, name="agent-heartbeat", daemon=True
+            )
+            thread.start()
+            self._heartbeat_thread = thread
 
     def stop(self) -> None:
         """Stop the loops; a running job stops before its next repeat."""
@@ -218,9 +222,11 @@ class Agent:
         with self._lock:
             if self._running is not None:
                 self._running.stop.set()
-        if self._heartbeat_thread is not None:
-            self._heartbeat_thread.join()
-            self._heartbeat_thread = None
+            thread, self._heartbeat_thread = self._heartbeat_thread, None
+        # stop() can run on two threads at once (the caller and run()'s finally); only
+        # the one that took the thread joins it.
+        if thread is not None:
+            thread.join()
 
     def run(self, *, once: bool = False) -> None:
         """Register, then take jobs until :meth:`stop` (or after one job with ``once``)."""
