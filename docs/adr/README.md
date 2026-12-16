@@ -45,3 +45,4 @@ was decided, why, and what would make us revisit it.
 | [0025](0025-curated-model-registry.md) | Curated model registry pinned by hash, permissive licences only | Accepted |
 | [0026](0026-coco-evaluator-and-frozen-coco-splits.md) | Own COCO box evaluator, checked against pycocotools, and frozen COCO splits | Accepted |
 | [0027](0027-hardware-access-checks.md) | Hardware access checks before any device joins an experiment | Accepted |
+| [0028](0028-backend-adapter-interface.md) | Backend adapter interface and conformance suite | Accepted |

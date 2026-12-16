@@ -31,6 +31,9 @@ eval = ["onnxruntime>=1.32", "opencv-python-headless>=4.12"]
 [project.scripts]
 edgeforge = "edgeforge.cli:main"
 
+[project.entry-points."edgeforge.backends"]
+onnxruntime = "edgeforge.backends.onnxruntime:OnnxRuntimeBackend"
+
 [dependency-groups]
 dev = [
     "psycopg[binary]>=3.2",

@@ -35,14 +35,13 @@ from edgeforge.agent.control import (
 )
 from edgeforge.agent.fingerprint import discover
 from edgeforge.agent.identity import load_or_create_machine_id
+from edgeforge.backends import installed_backends
 from edgeforge.benchmark.background import BackgroundLoadError
 from edgeforge.benchmark.run import (
-    BACKEND,
     BenchmarkCancelledError,
     BenchmarkFailedError,
     ModelMismatchError,
     UnsupportedManifestError,
-    installed_onnxruntime,
     run_benchmark,
 )
 from edgeforge.contracts.agent import (
@@ -84,11 +83,17 @@ error would happen again with the same model and limits; a timeout or crash may 
 
 
 def local_capabilities() -> tuple[Capability, ...]:
-    """Backends this machine can run now."""
-    version = installed_onnxruntime()
-    if version is None:
-        return ()
-    return (Capability(backend=BACKEND, device="CPU", version=version),)
+    """Every installed backend and device pair this machine can run now."""
+    capabilities: list[Capability] = []
+    for backend in installed_backends():
+        version = backend.version()
+        if version is None:  # uninstalled since the registry was read
+            continue
+        capabilities.extend(
+            Capability(backend=backend.name, device=device, version=version)
+            for device in backend.devices()
+        )
+    return tuple(capabilities)
 
 
 class DownloadError(RuntimeError):

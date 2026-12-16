@@ -1,4 +1,4 @@
-"""Run a benchmark manifest with ONNX Runtime on the CPU and build its result.
+"""Run a benchmark manifest on its backend adapter and build its result (ADR 0028).
 
 Each repeat runs in a fresh child process under the job runner's time and memory
 limits (ADR 0015), as the manifest's ``repeats`` field promises. The parent checks the
@@ -9,13 +9,14 @@ with every repeat's value kept (``MetricValue.repeat_values``).
 Metric definitions:
 
 * ``latency_ms_p50/p95/p99``: percentiles (linear interpolation) of the per-call
-  ``session.run`` times of the measured runs, model only.
+  inference times of the measured runs, model only.
 * ``throughput_fps``: measured runs divided by the wall time of the whole measured loop.
 * ``peak_rss_mb``: peak resident memory of the repeat's process tree (interpreter,
   runtime and model together), in MiB (2**20 bytes).
-* ``load_time_ms``: time to create the inference session from the model file.
-* ``peak_accelerator_memory_mb``: recorded as not measured (``unavailable``): the CPU
-  backend has no accelerator.
+* ``load_time_ms``: time to load (and, where the runtime does it then, compile) the
+  model from its file.
+* ``peak_accelerator_memory_mb``: recorded as not measured (``unavailable``) on CPU
+  devices; accelerator backends report it when their runtime exposes it.
 * ``temperature_c_max`` and ``throttled_time_fraction``: from thermal readings taken
   every ``thermal_sample_interval_s`` during the repeat, counting only those inside the
   measured loop (:mod:`edgeforge.benchmark.thermal`). The fraction is the share of
@@ -35,12 +36,12 @@ from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from importlib import metadata
 from pathlib import Path
 from typing import Any, Final
 
 import numpy as np
 
+from edgeforge.backends import Backend, BackendError, get_backend, normalize_device
 from edgeforge.benchmark.background import CpuLoad
 from edgeforge.benchmark.thermal import (
     Missing,
@@ -65,9 +66,6 @@ from edgeforge.contracts.benchmark import (
 from edgeforge.contracts.research import hash_file
 from edgeforge.runner import Limits, RunOutcome, TaskSpec, run_task
 
-BACKEND: Final = "onnxruntime"
-DEVICE: Final = "cpu"
-TARGET: Final = "edgeforge.benchmark.onnxruntime_cpu:measure_repeat"
 MIB: Final = 1024 * 1024
 
 MEASURED_METRICS: Final = frozenset(
@@ -82,7 +80,7 @@ MEASURED_METRICS: Final = frozenset(
     }
 )
 UNAVAILABLE_METRICS: Final = {
-    Metric.PEAK_ACCELERATOR_MEMORY_MB: "the CPU backend uses no accelerator memory",
+    Metric.PEAK_ACCELERATOR_MEMORY_MB: "not reported by this backend and device",
 }
 PERCENTILES: Final = {
     Metric.LATENCY_MS_P50: 50.0,
@@ -126,21 +124,34 @@ class RepeatMeasurement:
     """Present when the protocol sampled thermal data."""
 
 
-def check_supported(manifest: BenchmarkManifest, installed_version: str | None) -> None:
-    """Raise :class:`UnsupportedManifestError` unless this runner can honour ``manifest``."""
+def check_supported(manifest: BenchmarkManifest, backend: Backend | None = None) -> Backend:
+    """The manifest's backend, or :class:`UnsupportedManifestError` if it cannot run it here."""
     runtime = manifest.runtime
     protocol = manifest.protocol
     problems: list[str] = []
-    if runtime.backend != BACKEND:
-        problems.append(f"backend is {runtime.backend!r}, this runner is {BACKEND!r}")
-    if runtime.device.lower() != DEVICE:
-        problems.append(f"device is {runtime.device!r}, this runner supports only 'CPU'")
-    if installed_version is None:
-        problems.append("onnxruntime is not installed (pip install 'edgeforge[onnxruntime]')")
-    elif runtime.version != installed_version:
-        problems.append(
-            f"manifest pins onnxruntime {runtime.version}, installed is {installed_version}"
-        )
+    if backend is None:
+        try:
+            backend = get_backend(runtime.backend)
+        except BackendError as exc:
+            raise UnsupportedManifestError(str(exc)) from exc
+    elif backend.name != runtime.backend:
+        problems.append(f"backend is {runtime.backend!r}, this adapter is {backend.name!r}")
+    installed = backend.version()
+    if installed is None:
+        problems.append(f"{backend.name} is not installed here")
+    else:
+        if runtime.version != installed:
+            problems.append(
+                f"manifest pins {backend.name} {runtime.version}, installed is {installed}"
+            )
+        device = normalize_device(runtime.device)
+        if device not in backend.devices():
+            available = ", ".join(backend.devices()) or "none"
+            problems.append(f"device {runtime.device!r} is not available (available: {available})")
+        elif manifest.model.precision not in backend.precisions(device):
+            problems.append(
+                f"{backend.name} on {device} cannot run precision {manifest.model.precision.value}"
+            )
     if isinstance(protocol.input, DatasetInput):
         problems.append("dataset input is not supported yet (random input only)")
     if protocol.concurrency != 1:
@@ -152,14 +163,7 @@ def check_supported(manifest: BenchmarkManifest, installed_version: str | None) 
         problems.append(f"metrics not supported: {', '.join(unknown)}")
     if problems:
         raise UnsupportedManifestError("; ".join(problems))
-
-
-def installed_onnxruntime() -> str | None:
-    """The installed onnxruntime version, without importing it."""
-    try:
-        return metadata.version("onnxruntime")
-    except metadata.PackageNotFoundError:
-        return None
+    return backend
 
 
 Runner = Callable[[TaskSpec, Limits], RunOutcome]
@@ -174,6 +178,7 @@ def run_benchmark(
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     thermal_source: ThermalSource | None = None,
     should_stop: Callable[[], bool] = lambda: False,
+    backend: Backend | None = None,
 ) -> BenchmarkResult:
     """Run every repeat of ``manifest`` on ``model_path`` and return the measured result.
 
@@ -181,10 +186,10 @@ def run_benchmark(
     running anything, and :class:`BenchmarkFailedError` if any repeat fails.
     ``thermal_source`` defaults to this platform's sensors. ``should_stop`` is checked
     before every repeat (an agent sets it when its job is cancelled or its lease is
-    lost); a running repeat is bounded by ``limits``.
+    lost); a running repeat is bounded by ``limits``. ``backend`` defaults to the
+    adapter registered under the manifest's backend name.
     """
-    installed = installed_onnxruntime()
-    check_supported(manifest, installed)
+    backend = check_supported(manifest, backend)
     actual = hash_file(model_path)
     if actual != manifest.model.artifact:
         msg = f"{model_path} has hash {actual}, the manifest names {manifest.model.artifact}"
@@ -197,6 +202,8 @@ def run_benchmark(
         "warmup_runs": protocol.warmup_runs,
         "measured_runs": protocol.measured_runs,
         "threads": manifest.runtime.threads,
+        "device": normalize_device(manifest.runtime.device),
+        "precision": manifest.model.precision.value,
     }
     interval = protocol.thermal_sample_interval_s
     source = None
@@ -216,12 +223,12 @@ def run_benchmark(
             sampler = None
             if source is not None and interval is not None:
                 sampler = stack.enter_context(ThermalSampler(source, interval))
-            outcome = run(TaskSpec(target=TARGET, payload=payload), limits)
+            outcome = run(TaskSpec(target=backend.repeat_target, payload=payload), limits)
             if load is not None:
                 load.check()
         if not outcome.ok:
             raise BenchmarkFailedError(index, outcome)
-        measurement = _parse_repeat(outcome, manifest, index)
+        measurement = _parse_repeat(outcome, manifest, backend, index)
         if sampler is not None:
             start_ns, end_ns = _loop_window(outcome, index)
             thermal = summarize(sampler.readings, start_ns, end_ns, error=sampler.error)
@@ -247,7 +254,7 @@ def _loop_window(outcome: RunOutcome, index: int) -> tuple[int, int]:
 
 
 def _parse_repeat(
-    outcome: RunOutcome, manifest: BenchmarkManifest, index: int
+    outcome: RunOutcome, manifest: BenchmarkManifest, backend: Backend, index: int
 ) -> RepeatMeasurement:
     report = outcome.result
     if not isinstance(report, dict):
@@ -256,13 +263,15 @@ def _parse_repeat(
     version = report.get("runtime_version")
     if version != manifest.runtime.version:
         msg = (
-            f"repeat {index + 1} ran onnxruntime {version}, "
+            f"repeat {index + 1} ran {backend.name} {version}, "
             f"manifest pins {manifest.runtime.version}"
         )
         raise RuntimeError(msg)
-    if report.get("providers") != ["CPUExecutionProvider"]:
-        msg = f"repeat {index + 1} used providers {report.get('providers')}, expected CPU only"
-        raise RuntimeError(msg)
+    try:
+        backend.check_repeat(report, normalize_device(manifest.runtime.device))
+    except BackendError as exc:
+        msg = f"repeat {index + 1} {exc}"
+        raise RuntimeError(msg) from exc
     latencies = report.get("latencies_ns")
     if not isinstance(latencies, list) or len(latencies) != manifest.protocol.measured_runs:
         msg = f"repeat {index + 1} returned the wrong number of timed runs"
