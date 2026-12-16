@@ -8,11 +8,11 @@ from typing import Any
 import onnx
 from onnx import TensorProto, helper
 
-from edgeforge.benchmark.run import installed_onnxruntime
+from edgeforge.backends.onnxruntime import OnnxRuntimeBackend
 from edgeforge.contracts.benchmark import BenchmarkManifest
 from edgeforge.contracts.research import hash_file
 
-_installed = installed_onnxruntime()
+_installed = OnnxRuntimeBackend().version()
 assert _installed is not None, "tests need onnxruntime (in the dev dependency group)"
 ORT_VERSION: str = _installed
 

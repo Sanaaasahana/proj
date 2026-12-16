@@ -11,8 +11,10 @@ import psutil
 import pytest
 from pydantic import JsonValue
 
+from edgeforge.backends import TensorInfo
+from edgeforge.backends.inputs import InputMismatchError, random_inputs
+from edgeforge.backends.onnxruntime import OnnxRuntimeBackend
 from edgeforge.benchmark.background import BackgroundLoadError
-from edgeforge.benchmark.onnxruntime_cpu import InputMismatchError, random_inputs
 from edgeforge.benchmark.run import (
     BenchmarkFailedError,
     ModelMismatchError,
@@ -41,11 +43,11 @@ NOW = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
 
 
 def test_random_inputs_are_seeded_and_typed() -> None:
-    declared: list[tuple[str, str, list[int | str | None]]] = [
-        ("image", "tensor(float)", ["N", 3, 4, 4]),
-        ("mask", "tensor(int64)", [1, None]),
-        ("flag", "tensor(bool)", [2]),
-        ("half", "tensor(float16)", [3]),
+    declared = [
+        TensorInfo("image", "float32", ("N", 3, 4, 4)),
+        TensorInfo("mask", "int64", (1, None)),
+        TensorInfo("flag", "bool", (2,)),
+        TensorInfo("half", "float16", (3,)),
     ]
     shapes = {"image": [2, 3, 4, 4], "mask": [1, 9], "flag": [2], "half": [3]}
     first = random_inputs(declared, shapes, seed=1)
@@ -67,15 +69,15 @@ def test_random_inputs_are_seeded_and_typed() -> None:
 @pytest.mark.parametrize(
     ("declared", "shapes", "message"),
     [
-        ([("x", "tensor(float)", [1])], {}, "no shape for model inputs x"),
-        ([("x", "tensor(float)", [1])], {"x": [1], "z": [1]}, "no inputs named z"),
-        ([("x", "tensor(float)", [1, 3])], {"x": [1]}, "rank 2 in the model but 1"),
-        ([("x", "tensor(float)", [1, 3])], {"x": [1, 4]}, "axis 1 is fixed at 3"),
-        ([("x", "tensor(string)", [1])], {"x": [1]}, "tensor\\(string\\)"),
+        ([TensorInfo("x", "float32", (1,))], {}, "no shape for model inputs x"),
+        ([TensorInfo("x", "float32", (1,))], {"x": [1], "z": [1]}, "no inputs named z"),
+        ([TensorInfo("x", "float32", (1, 3))], {"x": [1]}, "rank 2 in the model but 1"),
+        ([TensorInfo("x", "float32", (1, 3))], {"x": [1, 4]}, "axis 1 is fixed at 3"),
+        ([TensorInfo("x", "str", (1,))], {"x": [1]}, "type str"),
     ],
 )
 def test_random_input_mismatches(
-    declared: list[tuple[str, str, list[int | str | None]]],
+    declared: list[TensorInfo],
     shapes: dict[str, list[int]],
     message: str,
 ) -> None:
@@ -90,7 +92,7 @@ def test_random_input_mismatches(
     ("changes", "message"),
     [
         ({"runtime": {"backend": "tensorrt"}}, "backend is 'tensorrt'"),
-        ({"runtime": {"device": "cuda:0"}}, "supports only 'CPU'"),
+        ({"runtime": {"device": "cuda:0"}}, "device 'cuda:0' is not available"),
         ({"runtime": {"version": "0.0.1"}}, "pins onnxruntime 0.0.1"),
         ({"concurrency": 2}, "concurrency 2"),
         (
@@ -107,19 +109,31 @@ def test_unsupported_manifests_are_refused(
 ) -> None:
     manifest = manifest_for(relu_model(tmp_path / "m.onnx"), **changes)
     with pytest.raises(UnsupportedManifestError, match=message):
-        check_supported(manifest, ORT_VERSION)
+        check_supported(manifest, OnnxRuntimeBackend())
+
+
+class _Uninstalled(OnnxRuntimeBackend):
+    def version(self) -> str | None:
+        return None
 
 
 def test_missing_onnxruntime_is_refused(tmp_path: Path) -> None:
     manifest = manifest_for(relu_model(tmp_path / "m.onnx"))
-    with pytest.raises(UnsupportedManifestError, match="not installed"):
-        check_supported(manifest, None)
+    with pytest.raises(UnsupportedManifestError, match="onnxruntime is not installed"):
+        check_supported(manifest, _Uninstalled())
+
+
+def test_unregistered_backend_is_refused(tmp_path: Path) -> None:
+    manifest = manifest_for(relu_model(tmp_path / "m.onnx"), runtime={"backend": "nope"})
+    with pytest.raises(UnsupportedManifestError, match="no backend named 'nope'"):
+        check_supported(manifest)
 
 
 def test_lower_case_cpu_device_is_accepted(tmp_path: Path) -> None:
-    check_supported(
-        manifest_for(relu_model(tmp_path / "m.onnx"), runtime={"device": "cpu"}), ORT_VERSION
+    backend = check_supported(
+        manifest_for(relu_model(tmp_path / "m.onnx"), runtime={"device": "cpu"})
     )
+    assert backend.name == "onnxruntime"
 
 
 def _never_run(spec: TaskSpec, limits: Limits) -> RunOutcome:
@@ -170,7 +184,7 @@ def test_real_benchmark_produces_a_valid_measured_result(tmp_path: Path) -> None
     assert isinstance(rss, MetricValue)
     assert rss.value > 10  # interpreter + numpy + onnxruntime are well above 10 MiB
     assert result.metrics[Metric.PEAK_ACCELERATOR_MEMORY_MB] == NotMeasured(
-        not_measured="unavailable", detail="the CPU backend uses no accelerator memory"
+        not_measured="unavailable", detail="not reported by this backend and device"
     )
 
 
@@ -206,7 +220,7 @@ def _reporting(
     report: JsonValue, peak: int | None = 64 * MIB
 ) -> Callable[[TaskSpec, Limits], RunOutcome]:
     def run(spec: TaskSpec, limits: Limits) -> RunOutcome:
-        assert spec.target == "edgeforge.benchmark.onnxruntime_cpu:measure_repeat"
+        assert spec.target == "edgeforge.backends.onnxruntime:measure_repeat"
         assert spec.payload["seed"] == 7
         assert spec.payload["threads"] == 1
         return RunOutcome(
@@ -258,7 +272,7 @@ def test_missing_peak_memory_is_not_measured_never_zero(tmp_path: Path) -> None:
     ("report", "message"),
     [
         (_report(runtime_version="0.0.1"), "ran onnxruntime 0.0.1"),
-        (_report(providers=["CUDAExecutionProvider"]), "expected CPU only"),
+        (_report(providers=["CUDAExecutionProvider"]), "expected CPUExecutionProvider only"),
         (_report(latencies_ns=[1, 2]), "wrong number of timed runs"),
         (_report(latencies_ns=[1, 2, 3, 4, -5]), "invalid latencies"),
         (_report(latencies_ns=[1, 2, 3, 4, 5.5]), "invalid latencies"),
