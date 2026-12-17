@@ -37,18 +37,19 @@ def _peak_rss_bytes() -> int | None:
     ``ru_maxrss``: Linux carries that across ``exec`` from the process that forked the
     child, so a child of a large parent would report the parent's size.
     """
+    current = sys.platform  # a variable, so mypy checks the branches below on Linux too
     try:
         if sys.platform == "win32":
             import psutil  # noqa: PLC0415
 
             return int(psutil.Process().memory_info().peak_wset)
-        if sys.platform.startswith("linux"):
+        if current.startswith("linux"):
             return vm_hwm_bytes(Path("/proc/self/status").read_text(encoding="ascii"))
         import resource  # noqa: PLC0415
 
         peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         # macOS reports bytes, the BSDs KiB.
-        return int(peak) if sys.platform == "darwin" else int(peak) * 1024
+        return int(peak) if current == "darwin" else int(peak) * 1024
     except Exception:
         return None
 
