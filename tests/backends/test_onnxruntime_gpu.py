@@ -212,3 +212,34 @@ def test_device_check_reports_a_simulated_gpu(simulated_gpu: list[list[Any]]) ->
         ("onnxruntime-cuda GPU", Status.OK),
         ("onnxruntime-tensorrt GPU", Status.OK),
     ]
+
+
+@pytest.mark.parametrize(
+    ("version", "problem"),
+    [
+        (None, None),
+        ("10.8.0.43", None),
+        ("10.16.1.11", None),
+        ("10.7.0", ">=10.8,<11"),
+        ("11.5.0.63", ">=10.8,<11"),
+        ("eleven", "cannot read"),
+    ],
+)
+def test_tensorrt_range(version: str | None, problem: str | None) -> None:
+    found = gpu.tensorrt_problem(version)
+    if problem is None:
+        assert found is None
+    else:
+        assert found is not None
+        assert problem in found
+
+
+def test_tensorrt_11_is_refused_before_probing(
+    simulated_gpu: list[list[Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gpu, "tensorrt_version", lambda: "11.5.0.63")
+    gpu._probe.cache_clear()
+    assert TRT.devices() == ()
+    assert "TensorRT 11.5.0.63 is installed" in (TRT.unavailable_reason() or "")
+    assert CUDA.devices() == ("GPU",)  # the CUDA provider does not use TensorRT
+    assert not any(p[0][0] == gpu.TENSORRT for p in simulated_gpu)
