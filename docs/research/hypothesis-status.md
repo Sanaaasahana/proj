@@ -5,7 +5,7 @@ protocol and results are tracked here; this file is updated as work proceeds.
 
 | Hypothesis | Registered | Protocol | Status | Results |
 | --- | --- | --- | --- | --- |
-| [H1](hypotheses/H1-forgepredict.md) ForgePredict v0 | 2026-12-15 | not yet frozen | registered | none |
+| [H1](hypotheses/H1-forgepredict.md) ForgePredict v0 | 2026-12-15 | [P1-H1](protocols/P1-H1-forgepredict.md) | protocol frozen; data collection not started | none |
 | [H2](hypotheses/H2-forgeplan.md) ForgePlan v0 | 2026-12-15 | none | superseded by H5 | none |
 | [H3](hypotheses/H3-forgesearch.md) ForgeSearch v0 | 2026-12-15 | none | superseded by H6 | none |
 | [H4](hypotheses/H4-adaptive-runtime.md) Adaptive runtime | 2026-12-15 | none | superseded by H7 | none |
@@ -26,3 +26,7 @@ protocol and results are tracked here; this file is updated as work proceeds.
   searches that find nothing are scored (rank-based, failures share the worst rank);
   H7 adds memory-budget violations and scores quality on every labelled frame,
   including skipped and dropped ones.
+- 2026-12-17: P1-H1 frozen for H1 before any data collection. The split registry gains
+  the `h1-configurations` dataset (configuration keys of the YOLOX models, 41 train /
+  14 calibration / 14 final_test) and its holdouts: model family `nanodet-plus`, and
+  devices `laptop-i5-1135g7`, `raspberry-pi` and `rtx5080-box`, each left out in turn.

@@ -42,6 +42,9 @@ REGISTERED = {
     "hypotheses/H7-adaptive-runtime.md": (
         "7f599b7b106822ea152971b0dd4142cf44129d45653088f390d4121800046c7c"
     ),
+    "protocols/P1-H1-forgepredict.md": (
+        "ce1d3a8adffaf8e49e83a1a56bbb764c2c328dc72e3f6f105c9dc6094f4f3baa"
+    ),
 }
 
 
@@ -95,3 +98,24 @@ def test_superseded_hypotheses_exist_and_are_superseded_once() -> None:
             assert match.group(1) != path.name.split("-")[0]
             superseded.append(match.group(1))
     assert len(superseded) == len(set(superseded)), "a hypothesis is superseded twice"
+
+
+@pytest.mark.parametrize("path", sorted(PROTOCOLS.glob("P*.md")), ids=lambda p: p.name)
+def test_protocol_has_required_sections(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    assert re.match(r"# P\d+-H\d+\. ", text)
+    assert re.search(r"^- Frozen: \d{4}-\d{2}-\d{2}", text, re.MULTILINE)
+    hypothesis = re.search(r"^- Hypothesis: \[(H\d+)\]\(\.\./hypotheses/(.+?\.md)\)", text, re.M)
+    assert hypothesis, f"{path.name} does not link its hypothesis"
+    assert (HYPOTHESES / hypothesis.group(2)).is_file()
+    for heading in (
+        "## Data",
+        "## Workloads",
+        "## Devices",
+        "## Sample sizes and seeds",
+        "## Metrics",
+        "## Stopping criteria and failures",
+        "## Analysis",
+    ):
+        assert heading in text, f"{path.name} lacks {heading}"
+    assert "exploratory" in text, "every protocol states the exploratory scope"
