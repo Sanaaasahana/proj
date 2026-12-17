@@ -266,3 +266,11 @@ def test_verify_files(tmp_path: Path) -> None:
     duplicate = tmp_path / "dup.jpg"
     duplicate.write_bytes(renamed.read_bytes())
     assert "duplicate" in verify_files(split, [renamed, duplicate, *paths[1:]])[0]
+
+
+def test_committed_registry_is_valid_and_leak_free() -> None:
+    """The real registry in docs/research loads, which runs the leakage check on it."""
+    path = Path(__file__).parents[2] / "docs" / "research" / "split-registry.yaml"
+    registry = load_file(SplitRegistry, path)
+    assert registry.datasets, "the committed registry has no datasets"
+    assert find_leaks(registry) == {}
