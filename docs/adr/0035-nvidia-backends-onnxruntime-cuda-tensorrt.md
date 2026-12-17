@@ -56,8 +56,22 @@ implicit calibration in favour of strongly typed networks and explicit Q/DQ.
 - **Device check.** `edgeforge device check` reports both adapters: skipped when the
   GPU build is absent, failed with the probe's reason when it is present but the GPU
   does not start, OK with the precisions when a test model ran.
+- **Libraries from pip wheels.** On Windows ONNX Runtime does not find the CUDA,
+  cuDNN and TensorRT DLLs of the pip wheels unless their folders are on `PATH`, and
+  the GPU probe then fails (found on the RTX 5080, 17 Dec). Before the first GPU
+  session in a process the adapter calls `onnxruntime.preload_dlls()` (CUDA and cuDNN;
+  its printed warnings are captured and logged) and, on Windows, adds the wheels' DLL
+  folders (`nvidia/*/bin`, `nvidia/cu13/bin/x86_64`, `tensorrt_libs`; preload_dlls does
+  not cover TensorRT) with `os.add_dll_directory` and to the front of `PATH`. Problems
+  are not fatal by themselves but are appended to the error of a GPU session that
+  fails to start.
 - **Status.** Hardware status stays "untested" until the conformance suite runs on
   the RTX 5080 (`edgeforge device status --conformance`).
+- **Evidence, 17 Dec 2026, RTX 5080 box** (Windows 11, driver 610.88, onnxruntime-gpu
+  1.32.0, TensorRT 10.16.1 via `tensorrt-cu13`, CUDA runtime 13.5, cuDNN 9.29):
+  `onnxruntime-cuda` GPU passed 8/8 conformance cases, `onnxruntime-tensorrt` GPU
+  9/9, `onnxruntime` CPU 9/9, so all three are supported there. The status records
+  themselves are not committed.
 
 ## Consequences
 

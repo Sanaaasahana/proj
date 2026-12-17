@@ -9,6 +9,7 @@ picks the adapters up there automatically).
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -243,3 +244,156 @@ def test_tensorrt_11_is_refused_before_probing(
     assert "TensorRT 11.5.0.63 is installed" in (TRT.unavailable_reason() or "")
     assert CUDA.devices() == ("GPU",)  # the CUDA provider does not use TensorRT
     assert not any(p[0][0] == gpu.TENSORRT for p in simulated_gpu)
+
+
+@pytest.fixture
+def fresh_libraries() -> Iterator[None]:
+    """Run load_gpu_libraries afresh, and forget what it did afterwards."""
+    gpu.load_gpu_libraries.cache_clear()
+    yield
+    gpu.load_gpu_libraries.cache_clear()
+    gpu._dll_directories.clear()
+
+
+class _FakeOrt:
+    """The part of the onnxruntime module that load_gpu_libraries uses."""
+
+    def __init__(self, events: list[str], fail: Exception | None = None, out: str = "") -> None:
+        self.events = events
+        self.fail = fail
+        self.out = out
+
+    def preload_dlls(self) -> None:
+        self.events.append("preload")
+        print(self.out, end="")
+        if self.fail is not None:
+            raise self.fail
+
+
+def _recording_session(events: list[str], providers: list[str]) -> Any:
+    def fake_session(model: Any, threads: int = 0, wanted: list[Any] | None = None) -> Any:
+        events.append("session")
+        return _Simulated(cpu.session(model, threads), providers)
+
+    return fake_session
+
+
+@pytest.mark.usefixtures("fresh_libraries")
+def test_libraries_are_preloaded_once_before_the_first_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[str] = []
+    monkeypatch.delattr(os, "add_dll_directory", raising=False)
+    monkeypatch.setattr(gpu, "_ort", lambda: _FakeOrt(events))
+    monkeypatch.setattr(gpu, "session", _recording_session(events, [gpu.CUDA]))
+    gpu.gpu_session(AFFINE_ONNX, gpu.CUDA, Precision.FP32)
+    gpu.gpu_session(AFFINE_ONNX, gpu.CUDA, Precision.FP32)
+    assert events == ["preload", "session", "session"]
+    assert gpu.load_gpu_libraries() == ()
+
+
+@pytest.mark.usefixtures("fresh_libraries")
+def test_preload_problems_are_reported_not_fatal(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    events: list[str] = []
+    printed = "\033[33mWARNING: Failed to load cudnn64_9.dll\033[0m\n"
+    fake = _FakeOrt(events, RuntimeError("bad directory"), printed)
+    monkeypatch.delattr(os, "add_dll_directory", raising=False)
+    monkeypatch.setattr(gpu, "_ort", lambda: fake)
+    monkeypatch.setattr(gpu, "session", _recording_session(events, [cpu.PROVIDER]))
+    with pytest.raises(BackendError) as raised:
+        gpu.gpu_session(AFFINE_ONNX, gpu.CUDA, Precision.FP32)
+    notes = gpu.load_gpu_libraries()
+    assert notes == (
+        "onnxruntime.preload_dlls failed: RuntimeError: bad directory",
+        "onnxruntime.preload_dlls: WARNING: Failed to load cudnn64_9.dll",
+    )
+    message = str(raised.value)
+    assert "did not start CUDAExecutionProvider" in message
+    assert all(note in message for note in notes)
+    assert "\033" not in message
+    assert "bad directory" in caplog.text
+
+
+@pytest.mark.usefixtures("fresh_libraries")
+def test_an_onnxruntime_without_preload_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delattr(os, "add_dll_directory", raising=False)
+    monkeypatch.setattr(gpu, "_ort", object)
+    (note,) = gpu.load_gpu_libraries()
+    assert "no preload_dlls" in note
+
+
+@pytest.mark.usefixtures("fresh_libraries")
+def test_session_errors_carry_the_library_notes(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(model: Any, threads: int = 0, providers: list[Any] | None = None) -> Any:
+        raise BackendError("cannot load the model")
+
+    monkeypatch.delattr(os, "add_dll_directory", raising=False)
+    monkeypatch.setattr(gpu, "_ort", object)
+    monkeypatch.setattr(gpu, "session", broken)
+    with pytest.raises(BackendError, match=r"cannot load the model \(GPU libraries: .*preload"):
+        gpu.gpu_session(AFFINE_ONNX, gpu.TENSORRT, Precision.FP32)
+
+
+def _touch(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"")
+    return path.parent
+
+
+@pytest.mark.usefixtures("fresh_libraries")
+def test_windows_adds_the_wheel_dll_folders(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    site = tmp_path / "site-packages"
+    cuda13 = _touch(site / "nvidia" / "cu13" / "bin" / "x86_64" / "cudart64_13.dll")
+    cudnn = _touch(site / "nvidia" / "cudnn" / "bin" / "cudnn64_9.dll")
+    _touch(site / "nvidia" / "cu13" / "include" / "cuda.h")  # no DLLs: not added
+    (site / "nvidia" / "cu13" / "bin" / "x86_64" / "nested").mkdir()  # empty: not added
+    trt = _touch(site / "tensorrt_libs" / "nvinfer_10.dll")
+    unwritable = _touch(tmp_path / "other" / "nvidia" / "broken" / "bin" / "x.dll")
+    roots = {"nvidia": [site / "nvidia", tmp_path / "other" / "nvidia"]}
+    roots["tensorrt_libs"] = [site / "tensorrt_libs"]
+    monkeypatch.setattr(gpu, "package_dirs", lambda package: roots.get(package, []))
+
+    added: list[str] = []
+
+    def add_dll_directory(folder: str) -> str:
+        if Path(folder) == unwritable:
+            raise OSError("access denied")
+        added.append(folder)
+        return folder
+
+    monkeypatch.setattr(os, "add_dll_directory", add_dll_directory, raising=False)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(cudnn), str(tmp_path / "system")]))
+    monkeypatch.setattr(gpu, "_ort", lambda: _FakeOrt([]))
+
+    notes = gpu.load_gpu_libraries()
+
+    assert added == [str(cudnn), str(cuda13), str(trt)]
+    assert gpu._dll_directories == added
+    assert os.environ["PATH"].split(os.pathsep) == [
+        str(cuda13),
+        str(trt),
+        str(cudnn),
+        str(tmp_path / "system"),
+    ]
+    assert notes == (f"cannot add DLL folder {unwritable}: access denied",)
+
+
+@pytest.mark.usefixtures("fresh_libraries")
+def test_other_systems_leave_path_alone(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _touch(tmp_path / "tensorrt_libs" / "nvinfer_10.dll")
+    monkeypatch.setattr(gpu, "package_dirs", lambda package: [tmp_path / package])
+    monkeypatch.delattr(os, "add_dll_directory", raising=False)
+    monkeypatch.setenv("PATH", "/usr/bin")
+    monkeypatch.setattr(gpu, "_ort", lambda: _FakeOrt([]))
+    assert gpu.load_gpu_libraries() == ()
+    assert os.environ["PATH"] == "/usr/bin"
+
+
+def test_package_dirs_does_not_import() -> None:
+    assert gpu.package_dirs("edgeforge") == [Path(gpu.__file__).parent.parent]
+    assert gpu.package_dirs("edgeforge_no_such_package") == []
+    assert gpu.package_dirs("json.decoder") == []  # a module, not a package folder
