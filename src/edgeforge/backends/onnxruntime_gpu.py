@@ -21,10 +21,22 @@ adapter offers the GPU only after a probe model ran on it.
 Only device 0 is used, named ``GPU``. ONNX Runtime silently falls back to the CPU when
 a GPU provider fails to start, so every session is checked to have the GPU provider
 first, and a probe on a tiny model decides whether ``GPU`` is offered at all.
+
+The CUDA, cuDNN and TensorRT libraries usually come from pip wheels (``nvidia-*``,
+``tensorrt-cu13-libs``), whose folders are not on the library search path. Before the
+first GPU session :func:`load_gpu_libraries` calls ``onnxruntime.preload_dlls()`` (CUDA
+and cuDNN) and, on Windows, adds the wheels' DLL folders, TensorRT's included, with
+``os.add_dll_directory`` and to ``PATH`` (found on the RTX 5080 box, 17 Dec).
 """
 
 from __future__ import annotations
 
+import contextlib
+import importlib.util
+import io
+import logging
+import os
+import re
 import time
 from collections.abc import Mapping
 from functools import cache
@@ -66,6 +78,15 @@ TENSORRT_SUPPORTED: Final = ((10, 8), (11, 0))
 <11. onnxruntime-gpu 1.32's TensorRT provider is built against TensorRT 10 (it loads
 ``nvinfer_10``), so TensorRT 11 does not work with it (found on the RTX 5080, 17 Dec)."""
 TENSORRT_DISTRIBUTIONS: Final = ("tensorrt-cu13", "tensorrt-cu12", "tensorrt")
+LIBRARY_PACKAGES: Final = (("nvidia", ("*/bin", "*/bin/*")), ("tensorrt_libs", ("",)))
+"""Packages whose folders hold the pip wheels' DLLs, with the sub-folders to look in:
+``nvidia/<component>/bin`` (CUDA 12, cuDNN), ``nvidia/cu13/bin/x86_64`` (CUDA 13) and
+``tensorrt_libs`` itself (TensorRT 10)."""
+
+log = logging.getLogger(__name__)
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+_dll_directories: list[Any] = []
+"""Handles from ``os.add_dll_directory``: closing one removes its folder again."""
 
 
 def tensorrt_version() -> str | None:
@@ -109,6 +130,96 @@ def available_providers() -> tuple[str, ...]:
         return ()
 
 
+def package_dirs(package: str) -> list[Path]:
+    """Folders of an installed top-level package (several for a namespace package).
+
+    Uses the import system without importing the package, so nothing in it runs.
+    """
+    try:
+        spec = importlib.util.find_spec(package)
+    except (ImportError, ValueError):
+        return []
+    if spec is None or spec.submodule_search_locations is None:
+        return []
+    return [Path(location) for location in spec.submodule_search_locations]
+
+
+def windows_library_dirs() -> list[Path]:
+    """Folders holding DLLs of the NVIDIA and TensorRT wheels, in a stable order."""
+    found: dict[Path, None] = {}
+    for package, patterns in LIBRARY_PACKAGES:
+        for root in package_dirs(package):
+            for pattern in patterns:
+                candidates = list(root.glob(pattern)) if pattern else [root]
+                for folder in sorted(candidates):
+                    if folder.is_dir() and any(folder.glob("*.dll")):
+                        found[folder] = None
+    return list(found)
+
+
+def _add_windows_library_dirs() -> list[str]:
+    """Add the wheels' DLL folders to the DLL search path and to PATH (Windows only).
+
+    Both, because ``os.add_dll_directory`` only reaches loads that ask for the default
+    directories, and libraries such as TensorRT load their dependencies by name.
+    """
+    add = getattr(os, "add_dll_directory", None)
+    if add is None:
+        return []
+    notes: list[str] = []
+    path = os.environ.get("PATH", "")
+    present = {os.path.normcase(os.path.normpath(p)) for p in path.split(os.pathsep) if p}
+    new: list[str] = []
+    for folder in windows_library_dirs():
+        try:
+            _dll_directories.append(add(str(folder)))
+        except OSError as exc:
+            notes.append(f"cannot add DLL folder {folder}: {exc}")
+            continue
+        if os.path.normcase(os.path.normpath(str(folder))) not in present:
+            new.append(str(folder))
+    if new:
+        os.environ["PATH"] = os.pathsep.join([*new, path] if path else new)
+        log.info("added GPU library folders to PATH: %s", ", ".join(new))
+    return notes
+
+
+@cache
+def load_gpu_libraries() -> tuple[str, ...]:
+    """Make the pip wheels' CUDA, cuDNN and TensorRT libraries loadable; once per process.
+
+    Returns what went wrong or what ONNX Runtime warned about (empty when nothing did);
+    those notes are logged and added to the error of a GPU session that fails to start.
+    """
+    notes = _add_windows_library_dirs()
+    try:
+        ort = _ort()
+    except BackendError as exc:
+        notes.append(str(exc))
+    else:
+        preload = getattr(ort, "preload_dlls", None)
+        if preload is None:
+            notes.append(
+                "this ONNX Runtime has no preload_dlls; CUDA and cuDNN must be on the "
+                "library search path"
+            )
+        else:
+            printed = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(printed):  # it reports by printing
+                    preload()
+            except Exception as exc:  # reported below; never fatal by itself
+                notes.append(f"onnxruntime.preload_dlls failed: {type(exc).__name__}: {exc}")
+            notes.extend(
+                f"onnxruntime.preload_dlls: {_ANSI.sub('', line).strip()}"
+                for line in printed.getvalue().splitlines()
+                if line.strip()
+            )
+    for note in notes:
+        log.warning("GPU libraries: %s", note)
+    return tuple(notes)
+
+
 def _provider_list(provider: str, precision: Precision) -> list[Any]:
     cuda = (CUDA, {"device_id": DEVICE_ID})
     if provider == CUDA:
@@ -127,10 +238,20 @@ def gpu_session(
     model: Path | str | bytes, provider: str, precision: Precision, threads: int = 0
 ) -> Any:  # noqa: ANN401 - onnxruntime ships no type information
     """A session whose first provider is ``provider``, or :class:`BackendError`."""
-    loaded = session(model, threads, _provider_list(provider, precision))
+    notes = load_gpu_libraries()
+    hint = f" (GPU libraries: {'; '.join(notes)})" if notes else ""
+    try:
+        loaded = session(model, threads, _provider_list(provider, precision))
+    except BackendError as exc:
+        if not hint:
+            raise
+        raise BackendError(f"{exc}{hint}") from exc
     used = list(loaded.get_providers())
     if not used or used[0] != provider:
-        msg = f"ONNX Runtime did not start {provider} (it would run on {used}); check the driver"
+        msg = (
+            f"ONNX Runtime did not start {provider} (it would run on {used}); check the "
+            f"driver and the CUDA/cuDNN/TensorRT libraries{hint}"
+        )
         raise BackendError(msg)
     return loaded
 
@@ -329,4 +450,5 @@ __all__ = [
     "OnnxRuntimeTensorRtBackend",
     "available_providers",
     "gpu_session",
+    "load_gpu_libraries",
 ]
