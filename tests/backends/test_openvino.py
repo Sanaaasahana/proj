@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from edgeforge.backends import UnsupportedError, get_backend
+from edgeforge.backends import openvino as openvino_module
 from edgeforge.backends.base import BackendError
 from edgeforge.backends.conformance import AFFINE_ONNX, QDQ_AFFINE_ONNX
 from edgeforge.backends.openvino import OpenVinoBackend
@@ -182,3 +183,28 @@ def test_benchmark_runs_at_the_requested_precision(tmp_path: Path, precision: Pr
 def test_repeat_reports_are_checked(report: dict[str, str], message: str) -> None:
     with pytest.raises(BackendError, match=message):
         BACKEND.check_repeat(report, "CPU")
+
+
+def test_compile_passes_streams_as_a_streams_num(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The GPU plugin rejects NUM_STREAMS as a plain int (found on an Iris Xe)."""
+    ov = openvino_module._ov()
+    real_core = openvino_module._core()
+    configs: list[dict[object, object]] = []
+
+    class _Recording:
+        def compile_model(self, model: object, device: str, config: dict[object, object]) -> object:
+            configs.append(dict(config))
+            return real_core.compile_model(model, device, config)
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(real_core, name)
+
+    monkeypatch.setattr(openvino_module, "_core", _Recording)
+    BACKEND.infer(_affine(tmp_path), "CPU", {"x": np.ones((2, 4), dtype=np.float32)})
+    assert configs
+    for config in configs:
+        streams = config[ov.properties.num_streams]
+        assert isinstance(streams, ov.properties.streams.Num), type(streams)
+        assert streams.to_integer() == 1

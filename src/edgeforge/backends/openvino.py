@@ -153,7 +153,9 @@ def _compile(model: Any, device: str, precision: Precision, threads: int | None 
     config: dict[Any, Any] = {
         hints.inference_precision: getattr(ov.Type, _HINTS[precision]),
         hints.performance_mode: hints.PerformanceMode.LATENCY,
-        ov.properties.num_streams: 1,
+        # A streams.Num, not a plain int: the GPU plugin rejects 1 ("Invalid value: 1 for
+        # property: NUM_STREAMS", OpenVINO 2026.5.1 on Iris Xe); the CPU accepts both.
+        ov.properties.num_streams: ov.properties.streams.Num(1),
     }
     if threads and device == "CPU":
         config[ov.properties.inference_num_threads] = threads
