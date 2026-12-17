@@ -100,6 +100,17 @@ class ResultStore:
             )
             return {row[0] for row in rows}
 
+    def devices(self) -> list[uuid.UUID]:
+        """Devices that have measured results, in a stable order."""
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                select(BenchmarkResultRecord.device_id)
+                .where(BenchmarkResultRecord.device_id.is_not(None))
+                .where(BenchmarkResultRecord.kind == "measured")
+                .distinct()
+            ).all()
+        return sorted(row[0] for row in rows if row[0] is not None)
+
     def for_device(self, device_id: uuid.UUID) -> list[tuple[BenchmarkManifest, BenchmarkResult]]:
         """Every measured result of one device, oldest first, as validated documents."""
         with self._engine.connect() as conn:

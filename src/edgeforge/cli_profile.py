@@ -90,6 +90,35 @@ def add_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) 
     profile.add_argument("--out", type=Path, default=None, help="Also write outcomes (JSON).")
     profile.add_argument("--dry-run", action="store_true", help="Print the grid and run nothing.")
 
+    plan = commands.add_parser(
+        "plan",
+        help="Plan against a spec over the variants profiled on a device (ForgePlan v0).",
+        description=(
+            "Check every profiled variant of one device against a plan spec's hard limits "
+            "and print the verdict (feasible, infeasible, insufficient evidence), the best "
+            "variant on the objective, the Pareto front, and for an infeasible spec the "
+            "minimal relaxation its degradations permit. Exit status 0 when feasible, 1 "
+            "otherwise."
+        ),
+    )
+    plan.add_argument("spec", type=Path, help="Plan spec (YAML or JSON).")
+    plan.add_argument("--db", required=True, help="Database URL or SQLite file path.")
+    plan.add_argument(
+        "--device-id",
+        default=None,
+        help="Device to plan for (default: the only device with results).",
+    )
+    plan.add_argument(
+        "--quality", type=Path, default=None, help="Accuracy evidence file (YAML or JSON)."
+    )
+    plan.add_argument(
+        "--variants-dir",
+        type=Path,
+        default=None,
+        help="Profile variants folder, to name FP16/INT8 files after their source model.",
+    )
+    plan.add_argument("--json", action="store_true", help="Print the full result as JSON.")
+
     gate = commands.add_parser("gate", help="Run a phase gate's measurements on this machine.")
     gate_commands = gate.add_subparsers(dest="gate_command", metavar="GATE")
     phase1 = gate_commands.add_parser(
@@ -320,3 +349,86 @@ def gate_phase1(args: argparse.Namespace) -> int:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return 0 if report["passed"] else 1
+
+
+def _model_names(variants_dir: Path | None) -> dict[str, str]:
+    """Readable names by model file hash: curated models, and copies made from them."""
+    from edgeforge.contracts.io import ContractError, load_file  # noqa: PLC0415
+    from edgeforge.contracts.quantization import QuantizationRecord  # noqa: PLC0415
+    from edgeforge.quantize import RECORD_SUFFIX  # noqa: PLC0415
+    from edgeforge.zoo import load_registry  # noqa: PLC0415
+
+    names = {m.sha256: m.id for m in load_registry().models}
+    if variants_dir is None or not variants_dir.is_dir():
+        return names
+    for path in sorted(variants_dir.glob(f"*{RECORD_SUFFIX}")):
+        try:
+            record = load_file(QuantizationRecord, path)
+        except (ContractError, OSError) as exc:
+            print(f"warning: skipping {path.name}: {exc}", file=sys.stderr)
+            continue
+        source = names.get(record.source_sha256)
+        if source is not None:
+            names.setdefault(record.output_sha256, source)
+    return names
+
+
+def plan(args: argparse.Namespace) -> int:
+    """``edgeforge plan``."""
+    import uuid  # noqa: PLC0415
+
+    from edgeforge.contracts.io import ContractError, load_file  # noqa: PLC0415
+    from edgeforge.contracts.plan import PlanSpec, QualityEvidence  # noqa: PLC0415
+    from edgeforge.db.engine import make_engine, sqlite_url  # noqa: PLC0415
+    from edgeforge.db.results import ResultStore  # noqa: PLC0415
+    from edgeforge.plan import candidates_from_records  # noqa: PLC0415
+    from edgeforge.plan import plan as make_plan  # noqa: PLC0415
+
+    try:
+        spec = load_file(PlanSpec, args.spec)
+        quality = load_file(QualityEvidence, args.quality).values() if args.quality else None
+        results = ResultStore(
+            make_engine(args.db if "://" in args.db else sqlite_url(Path(args.db)))
+        )
+        if args.device_id is not None:
+            device_id = uuid.UUID(args.device_id)
+        else:
+            devices = results.devices()
+            if len(devices) != 1:
+                found = ", ".join(str(d) for d in devices) or "none"
+                msg = f"choose a device with --device-id (devices with results: {found})"
+                raise ValueError(msg)
+            device_id = devices[0]
+        records = results.for_device(device_id)
+    except (ContractError, OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    candidates = candidates_from_records(
+        records, quality=quality, names=_model_names(args.variants_dir)
+    )
+    result = make_plan(spec, candidates)
+    if args.json:
+        print(json.dumps(result.to_json(spec), indent=2))
+        return 0 if result.plan is not None else 1
+    print(f"{len(candidates)} variants on device {device_id}: {result.verdict.value}")
+    if result.plan is not None:
+        value = result.plan.values[spec.objective]
+        print(f"plan: {result.plan.label} ({spec.objective} {value:g})")
+    if result.pareto_front:
+        print(f"pareto front on {', '.join(spec.front_metrics())}:")
+        for candidate in result.pareto_front:
+            shown = ", ".join(f"{m} {candidate.values[m]:g}" for m in spec.front_metrics())
+            print(f"  {candidate.label}: {shown}")
+    for assessment in result.undecided:
+        missing = "; ".join(
+            f"{m}: {assessment.candidate.why_missing(m)}" for m in assessment.unknown
+        )
+        print(f"needs evidence: {assessment.candidate.label} ({missing})")
+    if result.relaxation is not None:
+        print(f"minimal relaxation (rungs used: {result.relaxation.rungs_used}):")
+        for change in result.relaxation.changes:
+            print(f"  {change.describe()}")
+        print(f"  makes feasible: {', '.join(result.relaxation.enables)}")
+    for note in result.notes:
+        print(f"note: {note}")
+    return 0 if result.plan is not None else 1

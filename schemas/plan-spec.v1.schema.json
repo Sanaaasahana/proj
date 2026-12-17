@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:edgeforge:schema:plan-spec.v1.schema.json",
+  "$defs": {
+    "Degradation": {
+      "additionalProperties": false,
+      "description": "One rung of the ladder: a limit the user accepts relaxing, and how far at most.",
+      "properties": {
+        "metric": {
+          "description": "A metric that has a limit in this spec.",
+          "title": "Metric",
+          "type": "string"
+        },
+        "to": {
+          "description": "The loosest value the limit may be relaxed to.",
+          "minimum": 0,
+          "title": "To",
+          "type": "number"
+        }
+      },
+      "required": [
+        "metric",
+        "to"
+      ],
+      "title": "Degradation",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Hard limits, an objective and permitted degradations for one device.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "description": "Version of this plan spec format.",
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "limits": {
+      "additionalProperties": {
+        "minimum": 0,
+        "type": "number"
+      },
+      "description": "Hard limit per metric: a maximum for latency, memory and load time, a minimum for throughput and accuracy.",
+      "title": "Limits",
+      "type": "object"
+    },
+    "objective": {
+      "description": "Metric to optimise among feasible variants, in its good direction.",
+      "title": "Objective",
+      "type": "string"
+    },
+    "degradations": {
+      "default": [],
+      "description": "Ordered, bounded relaxations the user accepts when nothing is feasible.",
+      "items": {
+        "$ref": "#/$defs/Degradation"
+      },
+      "title": "Degradations",
+      "type": "array"
+    },
+    "pareto": {
+      "default": [],
+      "description": "Metrics of the Pareto front; empty means the objective plus every limit.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Pareto",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "objective"
+  ],
+  "title": "PlanSpec",
+  "type": "object"
+}
