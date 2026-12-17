@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:edgeforge:schema:quality-evidence.v1.schema.json",
+  "$defs": {
+    "QualityEntry": {
+      "additionalProperties": false,
+      "description": "One accuracy measurement of one exact model file.",
+      "properties": {
+        "artifact": {
+          "description": "Content hash of the model file evaluated.",
+          "examples": [
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Artifact",
+          "type": "string"
+        },
+        "metric": {
+          "$ref": "#/$defs/QualityMetricName"
+        },
+        "value": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Value",
+          "type": "number"
+        },
+        "source": {
+          "description": "Where it was measured, e.g. an evaluation run.",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "artifact",
+        "metric",
+        "value",
+        "source"
+      ],
+      "title": "QualityEntry",
+      "type": "object"
+    },
+    "QualityMetricName": {
+      "description": "Accuracy metrics a plan can use; fractions in [0, 1], from evaluation runs.",
+      "enum": [
+        "coco_map50_95",
+        "coco_map50"
+      ],
+      "title": "QualityMetricName",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Accuracy of model files, from evaluation runs, for planning on accuracy.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "description": "Version of this evidence format.",
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "entries": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/QualityEntry"
+      },
+      "title": "Entries",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version"
+  ],
+  "title": "QualityEvidence",
+  "type": "object"
+}

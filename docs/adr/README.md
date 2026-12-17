@@ -54,3 +54,4 @@ was decided, why, and what would make us revisit it.
 | [0034](0034-post-training-quantization.md) | Post-training quantization (FP16 and INT8) | Accepted |
 | [0035](0035-nvidia-backends-onnxruntime-cuda-tensorrt.md) | NVIDIA backends: ONNX Runtime CUDA and TensorRT providers | Accepted |
 | [0036](0036-device-profiling-and-phase1-gate.md) | Device profiling and the Phase 1 measurement gate | Accepted |
+| [0037](0037-forgeplan-v0.md) | ForgePlan v0: exhaustive planning over profiled variants | Accepted |

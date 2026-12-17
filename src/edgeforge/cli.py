@@ -1104,6 +1104,7 @@ _ACTIONS: dict[tuple[str, str | None], Callable[[argparse.Namespace], int]] = {
     ("jobs", "show"): lambda a: _jobs_show(a.db, a.job_id),
     ("agent", "run"): _agent_run,
     ("profile", None): cli_profile.profile,
+    ("plan", None): cli_profile.plan,
     ("gate", "phase1"): cli_profile.gate_phase1,
 }
 
