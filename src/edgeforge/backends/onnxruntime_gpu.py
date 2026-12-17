@@ -4,7 +4,8 @@ Both need the ``onnxruntime-gpu`` package instead of the CPU-only ``onnxruntime`
 (both install the same module, so only one can be present): ``pip uninstall
 onnxruntime`` then ``pip install 'onnxruntime-gpu[cuda,cudnn]'``. It is not an
 EdgeForge extra, because the lock file would then have to hold both packages. The
-TensorRT provider also needs the TensorRT libraries that ONNX Runtime build expects;
+TensorRT provider also needs TensorRT 10 (>=10.8 for RTX 50-series, <11: the 1.32
+build loads ``nvinfer_10``), e.g. ``pip install 'tensorrt-cu13>=10.8,<11'``;
 whether those support an RTX 50-series GPU is only known from a run there, so the
 adapter offers the GPU only after a probe model ran on it.
 
@@ -27,6 +28,7 @@ from __future__ import annotations
 import time
 from collections.abc import Mapping
 from functools import cache
+from importlib import metadata
 from pathlib import Path
 from typing import Any, Final
 
@@ -59,6 +61,42 @@ DEVICE_ID: Final = 0
 PRECISION_KEY: Final = "edgeforge.precision"
 """Model metadata recording the precision a file was compiled for."""
 TRT_WORKSPACE_BYTES: Final = 2 * 1024**3
+TENSORRT_SUPPORTED: Final = ((10, 8), (11, 0))
+"""TensorRT versions the ONNX Runtime path accepts: >=10.8 (RTX 50-series support),
+<11. onnxruntime-gpu 1.32's TensorRT provider is built against TensorRT 10 (it loads
+``nvinfer_10``), so TensorRT 11 does not work with it (found on the RTX 5080, 17 Dec)."""
+TENSORRT_DISTRIBUTIONS: Final = ("tensorrt-cu13", "tensorrt-cu12", "tensorrt")
+
+
+def tensorrt_version() -> str | None:
+    """Version of a pip-installed TensorRT package; None if TensorRT came another way."""
+    for distribution in TENSORRT_DISTRIBUTIONS:
+        try:
+            return metadata.version(distribution)
+        except metadata.PackageNotFoundError:
+            continue
+    return None
+
+
+def tensorrt_problem(version: str | None) -> str | None:
+    """Why a TensorRT version cannot work with the ONNX Runtime provider; None if it can.
+
+    An unknown version (system libraries, not pip) is left to the probe.
+    """
+    if version is None:
+        return None
+    parts = version.split(".")
+    try:
+        found = (int(parts[0]), int(parts[1]) if len(parts) > 1 else 0)
+    except ValueError:
+        return f"cannot read TensorRT version {version!r}"
+    low, high = TENSORRT_SUPPORTED
+    if not low <= found < high:
+        return (
+            f"TensorRT {version} is installed; ONNX Runtime's TensorRT provider needs "
+            f">={low[0]}.{low[1]},<{high[0]} (pip install 'tensorrt-cu13>=10.8,<11')"
+        )
+    return None
 
 
 def available_providers() -> tuple[str, ...]:
@@ -102,6 +140,10 @@ def _probe(provider: str) -> str | None:
     """None when ``provider`` loads and runs a tiny model on device 0; else why not."""
     if provider not in available_providers():
         return f"{provider} is not in this ONNX Runtime build"
+    if provider == TENSORRT:
+        problem = tensorrt_problem(tensorrt_version())
+        if problem is not None:
+            return problem
     import numpy as np  # noqa: PLC0415
 
     from edgeforge.backends.conformance import RELU_ONNX  # noqa: PLC0415

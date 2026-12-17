@@ -43,9 +43,16 @@ implicit calibration in favour of strongly typed networks and explicit Q/DQ.
   stored in FP16, so the label always matches what ran.
 - **Installation.** `onnxruntime-gpu` replaces `onnxruntime` (same module), so it is
   not an EdgeForge extra (the lock file would have to hold both). On the RTX box:
-  `pip uninstall onnxruntime`, `pip install 'onnxruntime-gpu[cuda,cudnn]'`, plus the
-  TensorRT libraries that ONNX Runtime build expects. The ONNX Runtime CPU adapter
-  now reads its version from either package.
+  `pip uninstall onnxruntime`, `pip install 'onnxruntime-gpu[cuda,cudnn]'`, then
+  `pip install 'tensorrt-cu13>=10.8,<11'`. The ONNX Runtime CPU adapter now reads its
+  version from either package.
+- **Supported TensorRT: >=10.8,<11 (added 17 Dec).** Found while setting up the RTX
+  5080 (Windows 11, driver 610.88, CUDA 13.3): onnxruntime-gpu 1.32's TensorRT
+  provider is built against TensorRT 10 and loads `nvinfer_10.dll`, so TensorRT 11.5
+  does not work with it; TensorRT 10.16.1 (`tensorrt-cu13`) installs and loads. The
+  adapter refuses a pip-installed TensorRT outside the range before probing, and
+  `edgeforge device check` names the range. TensorRT from system libraries (no pip
+  package) is left to the probe.
 - **Device check.** `edgeforge device check` reports both adapters: skipped when the
   GPU build is absent, failed with the probe's reason when it is present but the GPU
   does not start, OK with the precisions when a test model ran.
