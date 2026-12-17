@@ -65,3 +65,10 @@ def test_nested_attribute_target(tmp_path: Path) -> None:
 def test_wrong_arguments(capsys: pytest.CaptureFixture[str]) -> None:
     assert _child.main(["_child"]) == 2
     assert "usage" in capsys.readouterr().err
+
+
+def test_vm_hwm_parsing() -> None:
+    status = "Name:\tpython\nVmPeak:\t  20000 kB\nVmHWM:\t   11996 kB\nVmRSS:\t 9000 kB\n"
+    assert _child.vm_hwm_bytes(status) == 11996 * 1024
+    assert _child.vm_hwm_bytes("Name:\tpython\n") is None
+    assert _child.vm_hwm_bytes("VmHWM:\t garbage\n") is None

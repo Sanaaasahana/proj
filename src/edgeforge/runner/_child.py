@@ -19,18 +19,37 @@ from pathlib import Path
 from typing import Any, cast
 
 
+def vm_hwm_bytes(status_text: str) -> int | None:
+    """The ``VmHWM`` line of ``/proc/<pid>/status`` in bytes; None when absent."""
+    for line in status_text.splitlines():
+        if line.startswith("VmHWM:"):
+            parts = line.split()
+            if len(parts) == 3 and parts[1].isdigit() and parts[2] == "kB":  # noqa: PLR2004
+                return int(parts[1]) * 1024
+            return None
+    return None
+
+
 def _peak_rss_bytes() -> int | None:
-    """This process's own peak resident memory, where the OS reports it."""
+    """This process's own peak resident memory, where the OS reports it.
+
+    On Linux this is ``VmHWM``, the high-water mark of the current address space. Not
+    ``ru_maxrss``: Linux carries that across ``exec`` from the process that forked the
+    child, so a child of a large parent would report the parent's size.
+    """
+    current = sys.platform  # a variable, so mypy checks the branches below on Linux too
     try:
         if sys.platform == "win32":
             import psutil  # noqa: PLC0415
 
             return int(psutil.Process().memory_info().peak_wset)
+        if current.startswith("linux"):
+            return vm_hwm_bytes(Path("/proc/self/status").read_text(encoding="ascii"))
         import resource  # noqa: PLC0415
 
         peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        # Linux reports KiB, macOS reports bytes.
-        return int(peak) if sys.platform == "darwin" else int(peak) * 1024
+        # macOS reports bytes, the BSDs KiB.
+        return int(peak) if current == "darwin" else int(peak) * 1024
     except Exception:
         return None
 
