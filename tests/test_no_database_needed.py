@@ -29,6 +29,8 @@ MODULES = (
     "edgeforge.cli_experiment",
     "edgeforge.research.collect",
     "edgeforge.research.environment",
+    "edgeforge.cli_predict",
+    "edgeforge.predict.analysis",
     "edgeforge.gate",
     "edgeforge.profile",
     "edgeforge.plan",

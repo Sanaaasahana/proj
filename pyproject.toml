@@ -29,6 +29,9 @@ postgres = ["psycopg[binary]>=3.2"]
 onnxruntime = ["onnxruntime>=1.32"]
 openvino = ["openvino>=2026.5"]
 eval = ["onnxruntime>=1.32", "opencv-python-headless>=4.12"]
+predict = [
+    "scikit-learn>=1.7",
+]
 
 [project.scripts]
 edgeforge = "edgeforge.cli:main"
@@ -55,6 +58,7 @@ dev = [
     "opencv-python-headless>=4.12",
     "pycocotools>=2.0.10",
     "openvino>=2026.5",
+    "scikit-learn>=1.7",
 ]
 
 [build-system]
@@ -94,8 +98,11 @@ plugins = ["pydantic.mypy"]
 files = ["src", "tests"]
 
 [[tool.mypy.overrides]]
-# onnxruntime and pycocotools ship no type information.
-module = ["onnxruntime", "onnxruntime.*", "openvino", "openvino.*", "pycocotools", "pycocotools.*"]
+# onnxruntime, pycocotools and scikit-learn ship no type information.
+module = [
+    "onnxruntime", "onnxruntime.*", "openvino", "openvino.*", "pycocotools", "pycocotools.*",
+    "sklearn", "sklearn.*",
+]
 ignore_missing_imports = true
 
 [tool.pydantic-mypy]
