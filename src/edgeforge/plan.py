@@ -24,6 +24,15 @@ value (or not at all). The relaxation chosen moves the last rung used the least,
 one before it the least, and so on back to the first: the least preferred concession is
 the smallest. Ties go to the variant whose label sorts first.
 
+INT8 that measured slower than its own FP32. An INT8 variant is set aside, before any
+limit is checked, when an FP32 variant of the same source model on the same backend,
+device and threads has a p50 latency no higher, and is no worse on every other
+non-accuracy metric the spec uses that the INT8 variant has measured. Post-training
+quantization trades accuracy for speed or size; an INT8 file that gives neither is
+dominated (ADR 0043). This is decided from measurements, never from model names: on
+ONNX Runtime CPU (x86) signed-INT8 QDQ files can run their convolutions in float
+between dequantize and quantize nodes, slower than FP32.
+
 Everything is enumerated, so answers are exact; the candidate sets here are small
 (hundreds of variants per device).
 """
@@ -38,8 +47,10 @@ from dataclasses import dataclass, field
 from edgeforge.contracts.benchmark import (
     BenchmarkManifest,
     BenchmarkResult,
+    Metric,
     MetricValue,
     NotMeasured,
+    Precision,
 )
 from edgeforge.contracts.plan import Degradation, PlanSpec, QualityMetricName, higher_is_better
 
@@ -75,6 +86,9 @@ class Candidate:
     """Measured values by metric name; only real measurements."""
     missing: Mapping[str, str] = field(default_factory=dict)
     """Why a metric has no value, for metrics recorded as not measured."""
+    source: str = ""
+    """Content hash of the float model this variant's file was made from (its own hash
+    for a source file); empty when unknown. Used to compare INT8 with its own FP32."""
 
     def value(self, metric: str) -> float | None:
         """The measured value, or None when there is no evidence."""
@@ -99,6 +113,7 @@ class Candidate:
             "precision": self.precision,
             "threads": self.threads,
             "values": dict(sorted(self.values.items())),
+            "source": self.source or None,
         }
 
 
@@ -107,11 +122,14 @@ def candidates_from_records(
     *,
     quality: Mapping[str, Mapping[str, float]] | None = None,
     names: Mapping[str, str] | None = None,
+    sources: Mapping[str, str] | None = None,
 ) -> list[Candidate]:
     """One candidate per measured condition set, from stored records (oldest first).
 
     The latest record of a condition set wins. ``quality`` maps a model file's hash to
-    its accuracy metrics; ``names`` maps a model file's hash to a readable name.
+    its accuracy metrics; ``names`` maps a model file's hash to a readable name;
+    ``sources`` maps a converted or quantized file's hash to its source model's hash
+    (any other file is its own source).
     """
     latest: dict[str, tuple[BenchmarkManifest, BenchmarkResult]] = {}
     for manifest, result in records:
@@ -145,6 +163,7 @@ def candidates_from_records(
                 threads=runtime.threads,
                 values=values,
                 missing=missing,
+                source=(sources or {}).get(artifact, artifact),
             )
         )
     labels = [c.label for c in out]
@@ -218,6 +237,14 @@ class Relaxation:
 
 
 @dataclass(frozen=True)
+class SetAside:
+    """A variant left out of planning, and why."""
+
+    candidate: Candidate
+    reason: str
+
+
+@dataclass(frozen=True)
 class PlanResult:
     """Everything the planner decided, and why."""
 
@@ -229,6 +256,7 @@ class PlanResult:
     rejected: tuple[Assessment, ...]
     relaxation: Relaxation | None
     notes: tuple[str, ...] = ()
+    set_aside: tuple[SetAside, ...] = ()
 
     def to_json(self, spec: PlanSpec) -> dict[str, object]:
         """A JSON-ready view."""
@@ -266,6 +294,9 @@ class PlanResult:
                 "rungs_used": self.relaxation.rungs_used,
                 "enables": list(self.relaxation.enables),
             },
+            "set_aside": [
+                {"variant": a.candidate.label, "reason": a.reason} for a in self.set_aside
+            ],
             "notes": list(self.notes),
         }
 
@@ -343,7 +374,68 @@ def minimal_relaxation(spec: PlanSpec, candidates: Sequence[Candidate]) -> Relax
     return None
 
 
+def _no_worse(metric: str, a: float, b: float) -> bool:
+    return a >= b if higher_is_better(metric) else a <= b
+
+
+def slower_int8(spec: PlanSpec, candidates: Sequence[Candidate]) -> list[SetAside]:
+    """INT8 variants dominated by their own FP32 (module docstring)."""
+    latency = Metric.LATENCY_MS_P50.value
+    quality = {m.value for m in QualityMetricName}
+    compared = [
+        m
+        for m in {latency, spec.objective, *spec.limits, *spec.front_metrics()}
+        if m not in quality
+    ]
+    out = []
+    for int8 in candidates:
+        if int8.precision != Precision.INT8.value or not int8.source:
+            continue
+        own = int8.value(latency)
+        if own is None:
+            continue
+        for fp32 in candidates:
+            if (
+                fp32.precision != Precision.FP32.value
+                or fp32.source != int8.source
+                or (fp32.backend, fp32.device, fp32.threads)
+                != (int8.backend, int8.device, int8.threads)
+            ):
+                continue
+            beaten = all(
+                int8.value(m) is None
+                or (fp32.value(m) is not None and _no_worse(m, fp32.values[m], int8.values[m]))
+                for m in compared
+            )
+            if beaten:
+                out.append(
+                    SetAside(
+                        int8,
+                        f"INT8 p50 {own:g} ms is no faster than {fp32.label} "
+                        f"({fp32.values[latency]:g} ms) and no better on any other measured "
+                        "limit, so quantizing only costs accuracy",
+                    )
+                )
+                break
+    return out
+
+
 def plan(spec: PlanSpec, candidates: Sequence[Candidate]) -> PlanResult:
+    """Set aside dominated INT8 variants, then plan over the rest (:func:`plan_over`)."""
+    aside = slower_int8(spec, candidates)
+    dropped = {id(a.candidate) for a in aside}
+    result = plan_over(spec, [c for c in candidates if id(c) not in dropped])
+    if not aside:
+        return result
+    note = f"{len(aside)} INT8 variant(s) set aside: measured no faster than their own FP32"
+    return dataclasses.replace(
+        result,
+        set_aside=tuple(sorted(aside, key=lambda a: a.candidate.label)),
+        notes=(*result.notes, note),
+    )
+
+
+def plan_over(spec: PlanSpec, candidates: Sequence[Candidate]) -> PlanResult:
     """Decide the verdict, the plan, the Pareto front and (if infeasible) the relaxation."""
     ordered = sorted(candidates, key=lambda c: c.label)
     assessments = [assess(c, spec.limits) for c in ordered]

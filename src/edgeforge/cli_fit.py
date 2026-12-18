@@ -298,6 +298,8 @@ def _print(report: FitReport) -> None:
         for change in result.relaxation.changes:
             print(f"  {change.describe()}")
         print(f"  makes feasible: {', '.join(result.relaxation.enables)}")
+    for aside in result.set_aside:
+        print(f"set aside: {aside.candidate.label} ({aside.reason})")
     if report.model_file is not None:
         made = " (made now)" if report.model_file.made_now else ""
         print(f"model file: {report.model_file.path}{made}")
