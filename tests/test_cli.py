@@ -66,6 +66,23 @@ def test_device_discover_with_microbenchmarks(
     assert all(m["median"] > 0 for m in report["microbenchmarks"])
 
 
+def test_device_discover_writes_the_file_predict_reads(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from edgeforge.predict.devices import load_profile  # noqa: PLC0415
+
+    out = tmp_path / "fingerprints" / "fp-1.json"
+    assert main(["device", "discover", "--home", str(tmp_path), "--bench", "--out", str(out)]) == 0
+    printed = capsys.readouterr().out
+    assert out.read_text(encoding="utf-8") == printed
+    profile = load_profile("this-machine", [out])
+    assert profile.matmul_gflops > 0
+    blocked = tmp_path / "file"
+    blocked.write_text("", encoding="utf-8")
+    assert main(["device", "discover", "--home", str(tmp_path), "--out", str(blocked / "x")]) == 1
+    assert "cannot write" in capsys.readouterr().err
+
+
 def test_device_discover_refuses_a_corrupt_machine_id(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

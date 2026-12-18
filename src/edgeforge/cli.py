@@ -161,6 +161,12 @@ def _add_device_commands(commands: argparse._SubParsersAction[argparse.ArgumentP
         action="store_true",
         help="Also run about a second of CPU microbenchmarks (matmul, memory copy).",
     )
+    discover.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Also write the JSON to this file (UTF-8), e.g. a fingerprint for predict.",
+    )
 
     check = device_commands.add_parser(
         "check",
@@ -608,7 +614,7 @@ def _device_status(args: argparse.Namespace) -> int:
     return 0
 
 
-def _device_discover(home: Path | None, *, bench: bool) -> int:
+def _device_discover(home: Path | None, *, bench: bool, out: Path | None = None) -> int:
     import json  # noqa: PLC0415
     from dataclasses import asdict  # noqa: PLC0415
 
@@ -628,7 +634,15 @@ def _device_discover(home: Path | None, *, bench: bool) -> int:
         return 1
     if bench:
         report["microbenchmarks"] = [asdict(m) for m in run_microbenchmarks()]
-    print(json.dumps(report, indent=2))
+    text = json.dumps(report, indent=2) + "\n"
+    if out is not None:
+        try:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(text, encoding="utf-8")
+        except OSError as exc:
+            print(f"error: cannot write {out}: {exc}", file=sys.stderr)
+            return 1
+    print(text, end="")
     return 0
 
 
@@ -1094,7 +1108,7 @@ def _schemas_export(directory: Path, *, check: bool) -> int:
 
 _ACTIONS: dict[tuple[str, str | None], Callable[[argparse.Namespace], int]] = {
     ("schemas", "export"): lambda a: _schemas_export(a.dir, check=a.check),
-    ("device", "discover"): lambda a: _device_discover(a.home, bench=a.bench),
+    ("device", "discover"): lambda a: _device_discover(a.home, bench=a.bench, out=a.out),
     ("device", "check"): _device_check,
     ("device", "status"): _device_status,
     ("bench", "run"): lambda a: _bench_run(
