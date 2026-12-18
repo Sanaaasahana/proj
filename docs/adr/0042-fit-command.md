@@ -41,7 +41,13 @@ quantize if needed, then one report.
   set), or an FP16 copy for a backend that does not convert on load. `--no-make` only
   reports it. A newly made INT8 file's accuracy is not measured by fit; the report says
   to run `edgeforge eval quantized`.
-- **One report:** printed summary, and with `--out` a JSON document (fit report version 1)
+- **A model family** (added 18 Dec evening): `--model` may repeat when measuring. Every
+  model's variants go into one ForgePlan run, so the objective (e.g. `coco_map50_95` with
+  a `--quality` file) chooses the model as well as backend and precision. Stage 2
+  quantizes only the models given a calibration set (`--calibration MODEL=DIR`); the
+  report names the others. Prediction stays one model at a time. The report lists
+  `models` (fit report version 2).
+- **One report:** printed summary, and with `--out` a JSON document (fit report version 2)
   with the spec, stages and cell outcomes, candidates, predictions with intervals, the
   ForgePlan result, the model file and notes. Exit status 0 only with a feasible plan.
 
