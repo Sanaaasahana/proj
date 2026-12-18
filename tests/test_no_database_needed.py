@@ -31,6 +31,7 @@ MODULES = (
     "edgeforge.research.environment",
     "edgeforge.cli_predict",
     "edgeforge.predict.analysis",
+    "edgeforge.predict.explore",
     "edgeforge.cli_runtime",
     "edgeforge.runtime.adapt",
     "edgeforge.gate",

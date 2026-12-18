@@ -96,3 +96,39 @@ def test_evaluate_reports_input_problems(
         == 1
     )
     assert "given twice" in capsys.readouterr().err
+
+
+def test_export_round_trips_and_is_checked(
+    engine: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from edgeforge.predict.dataset import read_export  # noqa: PLC0415
+
+    _store_variant(engine, tmp_path, used=True, threads=2)
+    out = tmp_path / "out" / "p2-h1.json"
+    db = str(tmp_path / "db.sqlite")
+    assert main(["predict", "export", "P2-H1", "--db", db, "--out", str(out)]) == 0
+    assert "exported 1 variants of P2-H1 (raspberry-pi)" in capsys.readouterr().out
+    document = json.loads(out.read_text(encoding="utf-8"))
+    from_db = load_examples(ExperimentStore(engine), ResultStore(engine), "P2-H1")
+    assert read_export(document, "P2-H1", P2_H1.sha256) == from_db
+
+    with pytest.raises(DatasetError, match="not P2-H1"):
+        read_export({**document, "protocol_hash": "sha256:" + "0" * 64}, "P2-H1", P2_H1.sha256)
+    with pytest.raises(DatasetError, match="version"):
+        read_export({**document, "export_version": 9}, "P2-H1", P2_H1.sha256)
+    tampered = json.loads(json.dumps(document))
+    tampered["examples"][0]["threads"] = 4
+    with pytest.raises(DatasetError, match="configuration key"):
+        read_export(tampered, "P2-H1", P2_H1.sha256)
+    doubled = {**document, "examples": document["examples"] * 2}
+    with pytest.raises(DatasetError, match="twice"):
+        read_export(doubled, "P2-H1", P2_H1.sha256)
+
+    discovery = tmp_path / "pi.json"
+    discovery.write_text(json.dumps(_discovery(25.0, 4.0)), encoding="utf-8")
+    args = ["predict", "evaluate", "P2-H1", "--examples", str(out)]
+    args += ["--device", f"raspberry-pi={discovery}", "--exploratory-within-device", "raspberry-pi"]
+    assert main(args) == 0  # read from the export, without the database
+    assert capsys.readouterr().out.startswith("EXPLORATORY: not a registered P2-H1 analysis")
+    with pytest.raises(SystemExit):  # one source only: argparse refuses both
+        main([*args[:3], "--db", db, "--examples", str(out)])

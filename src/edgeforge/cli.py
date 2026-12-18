@@ -1137,6 +1137,7 @@ _ACTIONS: dict[tuple[str, str | None], Callable[[argparse.Namespace], int]] = {
     ("experiment", "collect"): cli_experiment.collect,
     ("experiment", "status"): cli_experiment.status,
     ("predict", "evaluate"): cli_predict.evaluate,
+    ("predict", "export"): cli_predict.export,
     ("runtime", "replay"): cli_runtime.replay,
     ("fit", None): cli_fit.fit,
 }
