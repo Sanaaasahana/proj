@@ -160,3 +160,96 @@ def select(
                 continue
         chosen.append(example)
     return chosen
+
+
+EXPORT_VERSION: Final = 1
+
+
+def example_to_json(example: Example) -> dict[str, object]:
+    """One example as plain JSON."""
+    c = example.configuration
+    return {
+        "model": c.model,
+        "backend": c.backend,
+        "device_type": c.device,
+        "precision": c.precision,
+        "threads": c.threads,
+        "configuration_key": c.key,
+        "device": example.device,
+        "values": {m.value: v for m, v in sorted(example.values.items())},
+        "noisy": example.noisy,
+        "busy": example.busy,
+        "median_background_cpu": example.median_background_cpu,
+    }
+
+
+def example_from_json(data: Mapping[str, object]) -> Example:
+    """The inverse of :func:`example_to_json`; checks the configuration key."""
+    try:
+        threads = data["threads"]
+        configuration = Configuration(
+            model=str(data["model"]),
+            backend=str(data["backend"]),
+            device=str(data["device_type"]),
+            precision=str(data["precision"]),
+            threads=None if threads is None else int(threads),  # type: ignore[call-overload]
+        )
+        values_data = data["values"]
+        if not isinstance(values_data, Mapping):
+            msg = "values must be an object"
+            raise TypeError(msg)
+        values = {Metric(k): float(v) for k, v in values_data.items()}
+        example = Example(
+            configuration=configuration,
+            device=str(data["device"]),
+            values=values,
+            noisy=bool(data["noisy"]),
+            busy=bool(data["busy"]),
+            median_background_cpu=float(data["median_background_cpu"]),  # type: ignore[arg-type]
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        msg = f"bad exported example: {exc}"
+        raise DatasetError(msg) from exc
+    if data.get("configuration_key") != configuration.key:
+        msg = f"exported example's configuration key does not match {configuration}"
+        raise DatasetError(msg)
+    return example
+
+
+def export_document(
+    protocol: str, protocol_hash: str, examples: Sequence[Example]
+) -> dict[str, object]:
+    """Settled variants as a JSON document: to analyse them on a machine without the
+    database (e.g. where compiled scikit-learn or SQLAlchemy extensions are blocked)."""
+    return {
+        "export_version": EXPORT_VERSION,
+        "protocol": protocol,
+        "protocol_hash": protocol_hash,
+        "examples": [example_to_json(e) for e in examples],
+    }
+
+
+def read_export(document: object, protocol: str, protocol_hash: str) -> list[Example]:
+    """Examples from an export of ``protocol``; refuses another protocol or version."""
+    if not isinstance(document, Mapping):
+        msg = "an export must be a JSON object"
+        raise DatasetError(msg)
+    if document.get("export_version") != EXPORT_VERSION:
+        msg = f"unsupported export version {document.get('export_version')!r}"
+        raise DatasetError(msg)
+    if (document.get("protocol"), document.get("protocol_hash")) != (protocol, protocol_hash):
+        msg = (
+            f"the export is of {document.get('protocol')} ({document.get('protocol_hash')}), "
+            f"not {protocol} ({protocol_hash})"
+        )
+        raise DatasetError(msg)
+    rows = document.get("examples")
+    if not isinstance(rows, list):
+        msg = "an export must list examples"
+        raise DatasetError(msg)
+    examples = [example_from_json(row) for row in rows]
+    seen = {(e.device, e.configuration.key) for e in examples}
+    if len(seen) != len(examples):
+        msg = "the export has a configuration twice on one device"
+        raise DatasetError(msg)
+    return examples
