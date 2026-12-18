@@ -61,3 +61,4 @@ was decided, why, and what would make us revisit it.
 | [0041](0041-runtime-adaptation-v0.md) | Basic runtime adaptation: window verdicts, a bounded ladder, explicit events | Accepted |
 | [0042](0042-fit-command.md) | `edgeforge fit`: evidence, plan, file, one report | Accepted |
 | [0043](0043-int8-slower-than-fp32.md) | INT8 that runs slower than FP32: cause, Doctor warning, ForgePlan rule | Accepted |
+| [0044](0044-exploratory-within-device-analysis.md) | An exploratory within-device analysis, kept apart from the registered H1 analysis | Accepted |
