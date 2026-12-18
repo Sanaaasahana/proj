@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from edgeforge.contracts.agent import DeviceFingerprint
+    from edgeforge.contracts.plan import PlanSpec
+    from edgeforge.plan import PlanResult
     from edgeforge.profile import Cell, ProfileModel
     from edgeforge.runner import Limits
 
@@ -351,26 +353,29 @@ def gate_phase1(args: argparse.Namespace) -> int:
     return 0 if report["passed"] else 1
 
 
-def _model_names(variants_dir: Path | None) -> dict[str, str]:
-    """Readable names by model file hash: curated models, and copies made from them."""
+def _model_names(variants_dir: Path | None) -> tuple[dict[str, str], dict[str, str]]:
+    """Readable names by model file hash (curated models, and copies made from them), and
+    each copy's source model hash, from the quantization records in ``variants_dir``."""
     from edgeforge.contracts.io import ContractError, load_file  # noqa: PLC0415
     from edgeforge.contracts.quantization import QuantizationRecord  # noqa: PLC0415
     from edgeforge.quantize import RECORD_SUFFIX  # noqa: PLC0415
     from edgeforge.zoo import load_registry  # noqa: PLC0415
 
     names = {m.sha256: m.id for m in load_registry().models}
+    sources: dict[str, str] = {}
     if variants_dir is None or not variants_dir.is_dir():
-        return names
+        return names, sources
     for path in sorted(variants_dir.glob(f"*{RECORD_SUFFIX}")):
         try:
             record = load_file(QuantizationRecord, path)
         except (ContractError, OSError) as exc:
             print(f"warning: skipping {path.name}: {exc}", file=sys.stderr)
             continue
+        sources[record.output_sha256] = record.source_sha256
         source = names.get(record.source_sha256)
         if source is not None:
             names.setdefault(record.output_sha256, source)
-    return names
+    return names, sources
 
 
 def plan(args: argparse.Namespace) -> int:
@@ -403,14 +408,19 @@ def plan(args: argparse.Namespace) -> int:
     except (ContractError, OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    candidates = candidates_from_records(
-        records, quality=quality, names=_model_names(args.variants_dir)
-    )
+    names, sources = _model_names(args.variants_dir)
+    candidates = candidates_from_records(records, quality=quality, names=names, sources=sources)
     result = make_plan(spec, candidates)
     if args.json:
         print(json.dumps(result.to_json(spec), indent=2))
         return 0 if result.plan is not None else 1
     print(f"{len(candidates)} variants on device {device_id}: {result.verdict.value}")
+    print_plan(result, spec)
+    return 0 if result.plan is not None else 1
+
+
+def print_plan(result: PlanResult, spec: PlanSpec) -> None:
+    """The plan, the front, missing evidence, the relaxation, set-asides and notes."""
     if result.plan is not None:
         value = result.plan.values[spec.objective]
         print(f"plan: {result.plan.label} ({spec.objective} {value:g})")
@@ -429,6 +439,7 @@ def plan(args: argparse.Namespace) -> int:
         for change in result.relaxation.changes:
             print(f"  {change.describe()}")
         print(f"  makes feasible: {', '.join(result.relaxation.enables)}")
+    for aside in result.set_aside:
+        print(f"set aside: {aside.candidate.label} ({aside.reason})")
     for note in result.notes:
         print(f"note: {note}")
-    return 0 if result.plan is not None else 1

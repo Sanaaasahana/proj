@@ -19,6 +19,7 @@ Every finding carries a code, a severity, the evidence and a suggested fix.
 
 from __future__ import annotations
 
+import platform
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
@@ -205,8 +206,12 @@ def diagnose(
     trial_limits: Limits = DEFAULT_TRIAL_LIMITS,
     inspect_limits: Limits = INSPECT_LIMITS,
     runner: Callable[[TaskSpec, Limits], RunOutcome] = run_task,
+    machine: str | None = None,
 ) -> Diagnosis:
-    """Diagnose ``model_path`` on ``backend_name``/``device`` at ``precision``."""
+    """Diagnose ``model_path`` on ``backend_name``/``device`` at ``precision``.
+
+    ``machine`` is the CPU architecture (default: this machine's, ``platform.machine()``).
+    """
     wanted = normalize_device(device)
     findings: list[Finding] = []
 
@@ -232,6 +237,9 @@ def diagnose(
         backend_name, wanted, precision, status, findings, numerics=summary.numerics
     )
     findings.extend(_static_findings(summary, backend_name, wanted, model_path, ram_bytes))
+    findings.extend(
+        _int8_findings(summary, backend_name, wanted, precision, machine or platform.machine())
+    )
     if backend is None or any(f.severity is Severity.ERROR for f in findings) or not trial:
         if not trial and not any(f.severity is Severity.ERROR for f in findings):
             findings.append(
@@ -425,6 +433,46 @@ def _static_findings(
             )
         )
     return findings
+
+
+X86_MACHINES: Final = frozenset({"x86_64", "amd64", "x64", "i386", "i686"})
+
+
+def _int8_findings(
+    summary: OnnxSummary, backend: str, device: str, precision: Precision, machine: str
+) -> list[Finding]:
+    """Signed-INT8 QDQ on ONNX Runtime CPU (x86) is often slower than FP32 (ADR 0043).
+
+    On x86 ONNX Runtime's CPU provider does not fuse QDQ nodes with int8 (signed)
+    activations into integer kernels by default, so convolutions run in float between
+    dequantize and quantize nodes; when fusion is forced, its signed x signed kernels
+    are slower still. The QDQ files ``edgeforge quantize`` makes have signed (S8S8,
+    zero point 0) activations, which TensorRT needs. A QDQ file with unsigned
+    activations stores uint8 zero points, so no uint8 tensor means signed activations.
+    """
+    if (
+        backend != "onnxruntime"
+        or device != "CPU"
+        or precision is not Precision.INT8
+        or summary.numerics.quantization != "qdq"
+        or machine.lower() not in X86_MACHINES
+        or summary.weight_elements.get("uint8", 0) > 0
+    ):
+        return []
+    return [
+        Finding(
+            "int8_signed_activations_slow_on_x86_cpu",
+            Severity.WARNING,
+            "ONNX Runtime CPU on x86 does not fuse QDQ with signed INT8 activations into "
+            "integer kernels by default, so this INT8 file usually runs slower than FP32",
+            "on Intel CPUs use OpenVINO for INT8, or keep FP32 on onnxruntime; "
+            "`edgeforge plan` and `edgeforge fit` set INT8 aside where it measured no "
+            "faster than FP32",
+            "QDQ file with int8 zero points and no uint8 tensors; on yolox-s "
+            "(2 threads) this measured 230 ms vs 104 ms FP32, and 47 ms with uint8 "
+            "activations",
+        )
+    ]
 
 
 def _trial(

@@ -163,8 +163,10 @@ def _measured_candidates(
         for manifest, result in profiler.results.for_device(profiler.device_id)
         if manifest.conditions_hash() in conditions
     ]
-    names = {sha: model.name for sha, (model, _) in _model_files(models, profiler.variants).items()}
-    return candidates_from_records(records, quality=quality, names=names)
+    files = _model_files(models, profiler.variants)
+    names = {sha: model.name for sha, (model, _) in files.items()}
+    sources = {sha: hash_file(model.path) for sha, (model, _) in files.items()}
+    return candidates_from_records(records, quality=quality, names=names, sources=sources)
 
 
 def _model_files(
@@ -473,6 +475,7 @@ def fit_predicted(
                 threads=setup.threads,
                 values=known,
                 missing=why,
+                source=model_sha,
             )
         )
     result = plan(spec, candidates)

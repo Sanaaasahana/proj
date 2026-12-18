@@ -183,7 +183,12 @@ def test_quantized_model_passes_the_doctor_at_int8_only(tmp_path: Path, calibrat
         calibration_dir=calibration,
         image_input=IMAGE_INPUT,
     )
-    assert diagnose(out, "onnxruntime", precision=Precision.INT8).verdict is Verdict.RUNS
+    arm = diagnose(out, "onnxruntime", precision=Precision.INT8, machine="aarch64")
+    assert arm.verdict is Verdict.RUNS
+    # Our files have signed activations (TensorRT needs them): slow on x86 ORT CPU (ADR 0043).
+    x86 = diagnose(out, "onnxruntime", precision=Precision.INT8, machine="x86_64")
+    assert x86.verdict is Verdict.RUNS_WITH_WARNINGS
+    assert "int8_signed_activations_slow_on_x86_cpu" in {f.code for f in x86.findings}
     assert diagnose(out, "onnxruntime").verdict is Verdict.WILL_NOT_RUN
 
 

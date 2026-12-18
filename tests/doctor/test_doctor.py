@@ -255,3 +255,37 @@ def test_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["doctor", str(path), "--status", str(status)]) == 0
     assert "pair_untested" in capsys.readouterr().out
     assert main(["doctor", str(path), "--status", str(tmp_path / "missing.json")]) == 1
+
+
+def test_signed_int8_on_x86_onnxruntime_cpu_is_warned(tmp_path: Path) -> None:
+    code = "int8_signed_activations_slow_on_x86_cpu"
+    path = _qdq(tmp_path)  # symmetric int8 activations, as `edgeforge quantize` makes
+    x86 = diagnose(path, "onnxruntime", precision=Precision.INT8, trial=False, machine="AMD64")
+    (finding,) = [f for f in x86.findings if f.code == code]
+    assert finding.severity is Severity.WARNING
+    assert "OpenVINO" in finding.fix
+    arm = diagnose(path, "onnxruntime", precision=Precision.INT8, trial=False, machine="aarch64")
+    assert code not in _codes(arm)
+
+
+def test_unsigned_int8_activations_are_not_warned() -> None:
+    import dataclasses  # noqa: PLC0415
+
+    from edgeforge.doctor.diagnose import _int8_findings  # noqa: PLC0415
+    from edgeforge.modelio.inspect import inspect_in_process  # noqa: PLC0415
+
+    signed = inspect_in_process_bytes(QDQ_AFFINE_ONNX, inspect_in_process)
+    assert _int8_findings(signed, "onnxruntime", "CPU", Precision.INT8, "x86_64")
+    unsigned = dataclasses.replace(signed, weight_elements={**signed.weight_elements, "uint8": 2})
+    assert _int8_findings(unsigned, "onnxruntime", "CPU", Precision.INT8, "x86_64") == []
+    assert _int8_findings(signed, "openvino", "CPU", Precision.INT8, "x86_64") == []
+    assert _int8_findings(signed, "onnxruntime", "GPU", Precision.INT8, "x86_64") == []
+
+
+def inspect_in_process_bytes(data: bytes, inspect: Any) -> Any:
+    import tempfile  # noqa: PLC0415
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "model.onnx"
+        path.write_bytes(data)
+        return inspect(path)
