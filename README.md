@@ -16,7 +16,8 @@ It runs in two modes on one core library:
 ## Development
 
 Requirements: Python 3.11 or newer and [uv](https://docs.astral.sh/uv/). Linux and
-Windows are supported and tested in CI.
+Windows are supported and tested in CI. On Windows with Smart App Control, see
+[docs/windows.md](docs/windows.md).
 
 ```sh
 uv sync                 # create .venv with the package and dev tools

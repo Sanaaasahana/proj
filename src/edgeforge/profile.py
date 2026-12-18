@@ -29,7 +29,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 import psutil
 
@@ -54,9 +54,11 @@ from edgeforge.contracts.benchmark import (
 )
 from edgeforge.contracts.research import hash_file
 from edgeforge.contracts.zoo import ImageInput
-from edgeforge.db.results import ResultStore
 from edgeforge.runner import Limits
 from edgeforge.storage.base import ArtifactStore
+
+if TYPE_CHECKING:
+    from edgeforge.db.results import ResultStore  # the database loads only when used
 
 GIB: Final = 1024**3
 DEFAULT_METRICS: Final = (
