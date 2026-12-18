@@ -271,3 +271,55 @@ def test_output_tail_normalises_windows_line_endings(tmp_path: Path) -> None:
     log = tmp_path / "out.log"
     log.write_bytes(b"one\r\ntwo\r\n")
     assert _tail(log) == "one\ntwo\n"
+
+
+def test_orphan_sweep_finds_children_of_killed_processes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import psutil  # noqa: PLC0415
+
+    from edgeforge.runner import runner as runner_module  # noqa: PLC0415
+
+    class Fake:
+        def __init__(self, pid: int, ppid: int, created: float) -> None:
+            self.pid = pid
+            self.info = {"ppid": ppid, "create_time": created}
+
+    fakes = [Fake(10, 1, 100.0), Fake(11, 1, 50.0), Fake(12, 7, 100.0), Fake(13, 1, None)]  # type: ignore[arg-type]
+    monkeypatch.setattr(psutil, "process_iter", lambda attrs: iter(fakes))
+    found = runner_module._orphans({1}, since=99.5)
+    assert [p.pid for p in found] == [10]  # 11 predates the run, 12 has another parent
+
+
+def test_run_folder_cleanup_retries_then_warns(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import shutil  # noqa: PLC0415
+
+    from edgeforge.runner import runner as runner_module  # noqa: PLC0415
+
+    real = shutil.rmtree
+    calls: list[str] = []
+
+    def busy_twice(path: object) -> None:
+        calls.append(str(path))
+        if len(calls) <= 2:
+            raise PermissionError(32, "in use")
+        real(path)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
+    monkeypatch.setattr(shutil, "rmtree", busy_twice)
+    with runner_module._work_dir() as folder:
+        (folder / "x").write_text("1", encoding="utf-8")
+    assert len(calls) == 3
+    assert not folder.exists()
+
+    def always_busy(path: object) -> None:
+        raise PermissionError(32, "in use")
+
+    monkeypatch.setattr(shutil, "rmtree", always_busy)
+    with caplog.at_level("WARNING"), runner_module._work_dir() as kept:
+        pass
+    assert kept.exists()
+    assert "could not remove run folder" in caplog.text
+    real(kept)
