@@ -19,6 +19,12 @@ if TYPE_CHECKING:
     from edgeforge.agent.access import AccessReport
 
 DEFAULT_SCHEMA_DIR = Path("schemas")
+SQLALCHEMY_HELP = (
+    "SQLAlchemy could not be loaded. On Windows, Smart App Control can block its compiled "
+    "modules; reinstall it without them: set DISABLE_SQLALCHEMY_CEXT=1, then "
+    "python -m pip install --force-reinstall --no-deps --no-binary sqlalchemy sqlalchemy "
+    "(see docs/windows.md). Measurement commands such as gate and bench do not need it."
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1120,4 +1126,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         # A command group without an action, or no command at all: show help, fail.
         parser.print_help(sys.stderr)
         return 2
-    return handler(args)
+    try:
+        return handler(args)
+    except ImportError as exc:
+        if not (exc.name or "").startswith("sqlalchemy") and "sqlalchemy" not in str(exc):
+            raise
+        print(f"error: this command needs the job database, but {SQLALCHEMY_HELP}", file=sys.stderr)
+        print(f"({type(exc).__name__}: {exc})", file=sys.stderr)
+        return 1
