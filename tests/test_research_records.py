@@ -45,6 +45,9 @@ REGISTERED = {
     "protocols/P1-H1-forgepredict.md": (
         "ce1d3a8adffaf8e49e83a1a56bbb764c2c328dc72e3f6f105c9dc6094f4f3baa"
     ),
+    "protocols/P2-H1-forgepredict.md": (
+        "874eac7a972466b14c3aeed4af273cfbaa0119d7b0d0a158f1f309eb800d0ae8"
+    ),
 }
 
 

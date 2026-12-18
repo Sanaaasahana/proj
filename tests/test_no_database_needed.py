@@ -26,6 +26,9 @@ BLOCK = (
 MODULES = (
     "edgeforge.cli",
     "edgeforge.cli_profile",
+    "edgeforge.cli_experiment",
+    "edgeforge.research.collect",
+    "edgeforge.research.environment",
     "edgeforge.gate",
     "edgeforge.profile",
     "edgeforge.plan",
