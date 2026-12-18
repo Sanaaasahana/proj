@@ -57,3 +57,4 @@ was decided, why, and what would make us revisit it.
 | [0037](0037-forgeplan-v0.md) | ForgePlan v0: exhaustive planning over profiled variants | Accepted |
 | [0038](0038-h1-protocol-configuration-splits.md) | Configuration keys as split samples, and the H1 holdouts | Accepted |
 | [0039](0039-protocol-collection-on-daily-use-machines.md) | Collecting a frozen protocol on a machine in daily use | Accepted |
+| [0040](0040-forgepredict-v0.md) | ForgePredict v0: boosted trees on a latency prior, with split-conformal intervals | Accepted |

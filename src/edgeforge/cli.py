@@ -11,7 +11,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from edgeforge import __version__, cli_experiment, cli_profile
+from edgeforge import __version__, cli_experiment, cli_predict, cli_profile
 
 if TYPE_CHECKING:
     from sqlalchemy import Engine
@@ -94,6 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_quantize_command(commands)
     cli_profile.add_commands(commands)
     cli_experiment.add_commands(commands)
+    cli_predict.add_commands(commands)
 
     db = commands.add_parser("db", help="Manage the job database.")
     db_commands = db.add_subparsers(dest="db_command", metavar="ACTION")
@@ -1115,6 +1116,7 @@ _ACTIONS: dict[tuple[str, str | None], Callable[[argparse.Namespace], int]] = {
     ("gate", "phase1"): cli_profile.gate_phase1,
     ("experiment", "collect"): cli_experiment.collect,
     ("experiment", "status"): cli_experiment.status,
+    ("predict", "evaluate"): cli_predict.evaluate,
 }
 
 

@@ -100,6 +100,19 @@ class ResultStore:
             )
             return {row[0] for row in rows}
 
+    def get(self, record_id: uuid.UUID) -> tuple[BenchmarkManifest, BenchmarkResult]:
+        """One stored record as validated documents; :class:`LookupError` if absent."""
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                select(BenchmarkResultRecord.manifest, BenchmarkResultRecord.result).where(
+                    BenchmarkResultRecord.id == record_id
+                )
+            ).one_or_none()
+        if row is None:
+            msg = f"no benchmark result {record_id}"
+            raise LookupError(msg)
+        return BenchmarkManifest.model_validate(row[0]), BenchmarkResult.model_validate(row[1])
+
     def devices(self) -> list[uuid.UUID]:
         """Devices that have measured results, in a stable order."""
         with self._engine.connect() as conn:
