@@ -289,15 +289,27 @@ class Variants:
             return model.path
         if precision is Precision.INT8 and model.calibration_dir is None:
             return "INT8 needs a calibration set for this model (--calibration MODEL=DIR)"
-        return self._variant(model, precision)
+        return self.variant(model, precision)
 
-    def _variant(self, model: ProfileModel, precision: Precision) -> Path:
+    def path_for(self, model: ProfileModel, precision: Precision) -> Path:
+        """Where the FP16 or INT8 copy of ``model`` is (or will be) kept."""
+        source_hash = hash_file(model.path)
+        return self.work_dir / f"{model.name}-{source_hash[7:19]}-{precision.value}.onnx"
+
+    def variant(self, model: ProfileModel, precision: Precision) -> Path:
+        """The FP16 or INT8 copy of ``model``, made now unless a matching one exists."""
         from edgeforge.contracts.io import load_file  # noqa: PLC0415
         from edgeforge.contracts.quantization import QuantizationRecord  # noqa: PLC0415
         from edgeforge.quantize import quantize_model, record_path  # noqa: PLC0415
 
+        if precision is Precision.FP32:
+            msg = "FP32 is the model file itself, not a copy"
+            raise ValueError(msg)
+        if precision is Precision.INT8 and model.calibration_dir is None:
+            msg = f"INT8 needs a calibration set for {model.name}"
+            raise ProfileError(msg)
         source_hash = hash_file(model.path)
-        out = self.work_dir / f"{model.name}-{source_hash[7:19]}-{precision.value}.onnx"
+        out = self.path_for(model, precision)
         record_file = record_path(out)
         if out.exists() or record_file.exists():
             record = load_file(QuantizationRecord, record_file)

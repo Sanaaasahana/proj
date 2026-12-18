@@ -11,7 +11,14 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from edgeforge import __version__, cli_experiment, cli_predict, cli_profile, cli_runtime
+from edgeforge import (
+    __version__,
+    cli_experiment,
+    cli_fit,
+    cli_predict,
+    cli_profile,
+    cli_runtime,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy import Engine
@@ -92,7 +99,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_eval_commands(commands)
     _add_doctor_command(commands)
     _add_quantize_command(commands)
-    for module in (cli_profile, cli_experiment, cli_predict, cli_runtime):
+    for module in (cli_profile, cli_experiment, cli_predict, cli_runtime, cli_fit):
         module.add_commands(commands)
 
     db = commands.add_parser("db", help="Manage the job database.")
@@ -1117,6 +1124,7 @@ _ACTIONS: dict[tuple[str, str | None], Callable[[argparse.Namespace], int]] = {
     ("experiment", "status"): cli_experiment.status,
     ("predict", "evaluate"): cli_predict.evaluate,
     ("runtime", "replay"): cli_runtime.replay,
+    ("fit", None): cli_fit.fit,
 }
 
 
