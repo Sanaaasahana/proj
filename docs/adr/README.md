@@ -60,3 +60,4 @@ was decided, why, and what would make us revisit it.
 | [0040](0040-forgepredict-v0.md) | ForgePredict v0: boosted trees on a latency prior, with split-conformal intervals | Accepted |
 | [0041](0041-runtime-adaptation-v0.md) | Basic runtime adaptation: window verdicts, a bounded ladder, explicit events | Accepted |
 | [0042](0042-fit-command.md) | `edgeforge fit`: evidence, plan, file, one report | Accepted |
+| [0043](0043-int8-slower-than-fp32.md) | INT8 that runs slower than FP32: cause, Doctor warning, ForgePlan rule | Accepted |

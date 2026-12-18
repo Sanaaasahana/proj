@@ -398,3 +398,22 @@ def test_cli_argument_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str])
     two = ["--model", str(model), "--model", str(other)]
     assert main(["fit", str(spec), *two, "--db", db, "--evidence", "predict"]) == 1
     assert "one model at a time" in capsys.readouterr().err
+
+
+def test_int8_slower_than_fp32_is_set_aside(
+    engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(LATENCY_MS, "int8", 20.0)  # e.g. signed QDQ on ORT CPU (x86)
+    profiler, _, ran = _profiler(engine, tmp_path)
+    model = _model(tmp_path, calibration=tmp_path)
+    by_memory = PlanSpec.model_validate(
+        {"schema_version": 1, "limits": {"latency_ms_p50": 30.0}, "objective": "peak_rss_mb"}
+    )
+    report = fit_measured(by_memory, [model], CPU, profiler)
+    assert ran == ["fp32"]  # FP32 already fits: INT8 is not made
+    tight = fit_measured(_spec(5.0), [model], CPU, profiler)
+    assert ran == ["fp32", "int8"]
+    assert [a.candidate.precision for a in tight.result.set_aside] == ["int8"]
+    assert tight.result.verdict is Verdict.INFEASIBLE
+    assert report.result.set_aside == ()
+    assert {c.source for c in tight.candidates} == {hash_file(model.path)}

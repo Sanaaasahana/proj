@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import json
 import random
@@ -351,7 +352,10 @@ def test_candidates_from_records_and_the_cli(
         results.add(manifest, _result(manifest, p50), stored, device_id=device_id)
     quality = {fast.model.artifact: {"coco_map50_95": 0.2}}
     candidates = candidates_from_records(
-        results.for_device(device_id), quality=quality, names={fast.model.artifact: "fast"}
+        results.for_device(device_id),
+        quality=quality,
+        names={fast.model.artifact: "fast"},
+        sources={slow.model.artifact: fast.model.artifact},
     )
     by_label = {c.label: c for c in candidates}
     assert set(by_label) == {
@@ -362,6 +366,10 @@ def test_candidates_from_records_and_the_cli(
     assert first.values["latency_ms_p50"] == 3.0  # the latest record wins
     assert first.values["coco_map50_95"] == 0.2
     assert "unavailable" in first.why_missing("peak_accelerator_memory_mb")
+    assert first.source == fast.model.artifact  # a file with no record is its own source
+    assert by_label[f"{slow.model.artifact[7:19]} onnxruntime/CPU fp32 t1"].source == (
+        fast.model.artifact
+    )
 
     spec_file = tmp_path / "spec.yaml"
     spec_file.write_text(
@@ -387,3 +395,62 @@ def test_candidates_from_records_and_the_cli(
     assert "allow latency_ms_p95 <= 3 instead of 1" in capsys.readouterr().out
     assert main(["plan", str(tight), "--db", str(db), "--device-id", "nonsense"]) == 1
     assert "error:" in capsys.readouterr().err
+
+
+# INT8 that measured slower than its own FP32 (ADR 0043) ---------------------------------
+
+SOURCE = "sha256:" + "a" * 64
+
+
+def variant(
+    label: str,
+    precision: str,
+    *,
+    source: str = SOURCE,
+    backend: str = "onnxruntime",
+    **values: float,
+) -> Candidate:
+    return dataclasses.replace(
+        cand(label, **values), precision=precision, source=source, backend=backend
+    )
+
+
+def test_int8_slower_than_its_fp32_is_set_aside() -> None:
+    fp32 = variant("s fp32", "fp32", latency_ms_p50=175.6, peak_rss_mb=300.0)
+    int8 = variant("s int8", "int8", latency_ms_p50=277.7, peak_rss_mb=300.0)
+    s = spec(limits={"latency_ms_p50": 1000}, objective="peak_rss_mb")
+    result = plan(s, [int8, fp32])
+    assert result.plan is fp32
+    assert [a.candidate for a in result.set_aside] == [int8]
+    assert "no faster than s fp32" in result.set_aside[0].reason
+    assert int8 not in result.feasible
+    assert any("set aside" in n for n in result.notes)
+    document = json.loads(json.dumps(result.to_json(s)))
+    assert document["set_aside"][0]["variant"] == "s int8"
+
+
+def test_int8_is_kept_when_it_wins_anything_the_spec_uses() -> None:
+    fp32 = variant("s fp32", "fp32", latency_ms_p50=175.6, peak_rss_mb=300.0)
+    smaller = variant("s int8", "int8", latency_ms_p50=277.7, peak_rss_mb=120.0)
+    by_memory = spec(limits={"peak_rss_mb": 200}, objective="latency_ms_p50")
+    result = plan(by_memory, [fp32, smaller])
+    assert result.set_aside == ()
+    assert result.plan is smaller  # slower, but the only variant under the memory limit
+    faster = variant("s int8", "int8", latency_ms_p50=48.2, peak_rss_mb=300.0)
+    assert plan(by_memory, [fp32, faster]).set_aside == ()
+
+
+def test_int8_is_compared_only_with_its_own_fp32() -> None:
+    other_backend = variant("s fp32 ov", "fp32", backend="openvino", latency_ms_p50=100.0)
+    other_model = variant("t fp32", "fp32", source="sha256:" + "b" * 64, latency_ms_p50=100.0)
+    unknown = variant("s int8 ?", "int8", source="", latency_ms_p50=277.7)
+    int8 = variant("s int8", "int8", latency_ms_p50=277.7)
+    s = spec(limits={"latency_ms_p50": 1000}, objective="latency_ms_p50")
+    assert plan(s, [other_backend, other_model, unknown, int8]).set_aside == ()
+    no_latency = variant("s fp32", "fp32", peak_rss_mb=1.0)
+    assert plan(s, [no_latency, int8]).set_aside == ()  # FP32 latency not measured
+
+
+def test_candidates_carry_their_source() -> None:
+    assert NANO.source == ""
+    assert NANO.to_json()["source"] is None
