@@ -58,3 +58,4 @@ was decided, why, and what would make us revisit it.
 | [0038](0038-h1-protocol-configuration-splits.md) | Configuration keys as split samples, and the H1 holdouts | Accepted |
 | [0039](0039-protocol-collection-on-daily-use-machines.md) | Collecting a frozen protocol on a machine in daily use | Accepted |
 | [0040](0040-forgepredict-v0.md) | ForgePredict v0: boosted trees on a latency prior, with split-conformal intervals | Accepted |
+| [0041](0041-runtime-adaptation-v0.md) | Basic runtime adaptation: window verdicts, a bounded ladder, explicit events | Accepted |
