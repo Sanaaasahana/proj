@@ -6,7 +6,7 @@ from sqlalchemy import Engine, inspect
 
 from edgeforge.db import Base, current_revision, downgrade, head_revision, upgrade
 
-TABLES = {"artifacts", "benchmark_results", "devices", "jobs"}
+TABLES = {"artifacts", "benchmark_results", "devices", "experiment_records", "jobs"}
 
 
 def _tables(engine: Engine) -> set[str]:
@@ -58,7 +58,16 @@ def test_check_constraints_exist(migrated: Engine) -> None:
 def test_downgrade_one_step_and_back(migrated: Engine) -> None:
     head = head_revision(migrated)
     downgrade(migrated, "-1")
-    assert current_revision(migrated) != head
+    assert current_revision(migrated) == "0002"
+    assert "experiment_records" not in _tables(migrated)
+    upgrade(migrated)
+    assert current_revision(migrated) == head
+
+
+def test_downgrade_0002_and_back(migrated: Engine) -> None:
+    head = head_revision(migrated)
+    downgrade(migrated, "0001")
+    assert current_revision(migrated) == "0001"
     assert "report_digest" not in {c["name"] for c in inspect(migrated).get_columns("jobs")}
     names = {c["name"] for c in inspect(migrated).get_check_constraints("jobs")}
     assert "ck_jobs_running_has_lease" in names

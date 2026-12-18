@@ -17,7 +17,9 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -28,6 +30,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from edgeforge.db.base import Base
 from edgeforge.db.coltypes import JSONDocument, UTCDateTime, utcnow
+from edgeforge.research.attempts import AttemptRole, AttemptStatus
 
 DIGEST_LENGTH = len("sha256:") + 64
 
@@ -163,4 +166,51 @@ class BenchmarkResultRecord(Base):
     job_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("jobs.id", ondelete="SET NULL"), default=None, index=True
     )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class ExperimentRecord(Base):
+    """One attempt at a variant of a frozen experiment protocol (ADR 0039).
+
+    A measured attempt points at its benchmark result; ``used`` marks the one result per
+    variant the analysis takes. Failed attempts are kept with their error, never dropped.
+    ``environment`` holds the conditions observed during each repeat.
+    """
+
+    __tablename__ = "experiment_records"
+    __table_args__ = (
+        CheckConstraint(_in("role", AttemptRole), name="role_valid"),
+        CheckConstraint(_in("status", AttemptStatus), name="status_valid"),
+        CheckConstraint(
+            "(status = 'measured') = (result_id IS NOT NULL)", name="measured_has_result"
+        ),
+        CheckConstraint("status = 'measured' OR NOT used", name="used_is_measured"),
+        CheckConstraint(_digest_check("protocol_hash"), name="protocol_hash_format"),
+        CheckConstraint(_digest_check("fingerprint_id"), name="fingerprint_id_format"),
+        CheckConstraint(_digest_check("configuration_key"), name="configuration_key_format"),
+        Index(None, "protocol", "device_name", "configuration_key"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    protocol: Mapped[str] = mapped_column(String(32))
+    protocol_hash: Mapped[str] = mapped_column(String(DIGEST_LENGTH))
+    device_name: Mapped[str] = mapped_column(String(64))
+    device_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("devices.id", ondelete="RESTRICT"), index=True
+    )
+    fingerprint_id: Mapped[str] = mapped_column(String(DIGEST_LENGTH))
+    configuration_key: Mapped[str] = mapped_column(String(DIGEST_LENGTH))
+    model: Mapped[str] = mapped_column(String(64))
+    backend: Mapped[str] = mapped_column(String(64))
+    runtime_version: Mapped[str] = mapped_column(String(64))
+    role: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))
+    result_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("benchmark_results.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    used: Mapped[bool] = mapped_column(Boolean, default=False)
+    noisy: Mapped[bool] = mapped_column(Boolean, default=False)
+    p50_cv: Mapped[float | None] = mapped_column(Float, default=None)
+    environment: Mapped[list[Any] | None] = mapped_column(JSONDocument, default=None)
+    error: Mapped[str | None] = mapped_column(String(2000), default=None)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
