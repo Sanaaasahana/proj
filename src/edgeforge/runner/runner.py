@@ -15,13 +15,16 @@ interval before it is killed. Job containers (ADR 0013) add a hard limit on top 
 
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
@@ -29,6 +32,11 @@ from typing import Any, Final
 import psutil
 
 from edgeforge.runner.outcome import RunOutcome, RunStatus, TaskError
+
+log = logging.getLogger(__name__)
+CLEANUP_ATTEMPTS: Final = 8
+"""Tries to remove a run's folder; Windows releases a killed process's handles late."""
+ORPHAN_SWEEPS: Final = 3
 
 MAX_REPORT_BYTES: Final = 16 * 1024 * 1024
 """A task result larger than this is rejected; results are summaries, not data."""
@@ -129,10 +137,45 @@ def _descendants(process: psutil.Process) -> list[psutil.Process]:
         return []
 
 
+def _orphans(parents: set[int], since: float) -> list[psutil.Process]:
+    """Processes started since ``since`` (epoch seconds) whose parent is in ``parents``.
+
+    Catches a grandchild created while its parent was being killed: on Windows a venv's
+    python.exe is a launcher that starts the real interpreter, and a child the scan
+    missed keeps running, holding the run folder open, once its parent is gone.
+    """
+    found = []
+    for process in psutil.process_iter(["ppid", "create_time"]):
+        info = process.info
+        if info.get("ppid") in parents and (info.get("create_time") or 0) >= since - 1:
+            found.append(process)
+    return found
+
+
 def _kill_tree(
-    popen: subprocess.Popen[bytes], known: Iterable[psutil.Process], grace: float
+    popen: subprocess.Popen[bytes],
+    known: Iterable[psutil.Process],
+    grace: float,
+    since: float = 0.0,
 ) -> None:
-    """Terminate the child and every descendant seen, then force-kill survivors."""
+    """Terminate the child and every descendant seen, then force-kill survivors; then
+    sweep for processes those started while being killed (:func:`_orphans`)."""
+    killed = _terminate(popen, known, grace)
+    for _ in range(ORPHAN_SWEEPS):
+        orphans = [p for p in _orphans(killed, since) if p.pid not in killed]
+        if not orphans:
+            break
+        killed |= {p.pid for p in orphans}
+        for orphan in orphans:
+            with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied):
+                orphan.kill()
+        psutil.wait_procs(orphans, timeout=grace)
+
+
+def _terminate(
+    popen: subprocess.Popen[bytes], known: Iterable[psutil.Process], grace: float
+) -> set[int]:
+    """Terminate, then kill, the child and its descendants; the pids handled."""
     try:
         root = psutil.Process(popen.pid)
         members = [root, *_descendants(root)]
@@ -158,6 +201,33 @@ def _kill_tree(
     except subprocess.TimeoutExpired:  # pragma: no cover - kill() above should prevent it
         popen.kill()
         popen.wait()
+    return {popen.pid, *(p.pid for p in members)}
+
+
+@contextlib.contextmanager
+def _work_dir() -> Iterator[Path]:
+    """A fresh run folder, removed afterwards with retries (Windows frees handles late).
+
+    If it still cannot be removed, the folder is left and a warning names it, rather
+    than turning the task's outcome into a runner error.
+    """
+    path = Path(tempfile.mkdtemp(prefix="edgeforge-run-"))
+    try:
+        yield path
+    finally:
+        delay = 0.05
+        for attempt in range(CLEANUP_ATTEMPTS):
+            try:
+                shutil.rmtree(path)
+                break
+            except FileNotFoundError:
+                break
+            except OSError as exc:
+                if attempt == CLEANUP_ATTEMPTS - 1:
+                    log.warning("could not remove run folder %s: %s", path, exc)
+                    break
+                time.sleep(delay)
+                delay = min(delay * 2, 1.0)
 
 
 def _tail(path: Path) -> str:
@@ -199,8 +269,7 @@ def run_task(spec: TaskSpec, limits: Limits) -> RunOutcome:
     Never raises for anything the task does; problems on the runner's side (for example
     an unwritable temporary directory) still raise, since they are not the task's fault.
     """
-    with tempfile.TemporaryDirectory(prefix="edgeforge-run-") as tmp:
-        work = Path(tmp)
+    with _work_dir() as work:
         spec_path = work / "spec.json"
         result_path = work / "result.json"
         stdout_path = work / "stdout.log"
@@ -222,6 +291,7 @@ def run_task(spec: TaskSpec, limits: Limits) -> RunOutcome:
         else:
             creationflags = 0
         start = time.monotonic()
+        started_at = time.time()
         with stdout_path.open("wb") as out, stderr_path.open("wb") as err:
             try:
                 popen = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
@@ -240,7 +310,7 @@ def run_task(spec: TaskSpec, limits: Limits) -> RunOutcome:
                     error=TaskError(type=type(exc).__name__, message=str(exc)),
                     duration_s=time.monotonic() - start,
                 )
-            status, limit_error, peak = _watch(popen, limits, start)
+            status, limit_error, peak = _watch(popen, limits, start, started_at)
 
         duration = time.monotonic() - start
         stdout_tail, stderr_tail = _tail(stdout_path), _tail(stderr_path)
@@ -284,7 +354,7 @@ def run_task(spec: TaskSpec, limits: Limits) -> RunOutcome:
 
 
 def _watch(
-    popen: subprocess.Popen[bytes], limits: Limits, start: float
+    popen: subprocess.Popen[bytes], limits: Limits, start: float, started_at: float = 0.0
 ) -> tuple[RunStatus | None, TaskError | None, int]:
     """Poll until the child exits or a limit is hit; return why it stopped."""
     try:
@@ -297,7 +367,7 @@ def _watch(
         if popen.poll() is not None:
             # The child is gone, but descendants it started may still be running.
             if known:
-                _kill_tree(popen, known.values(), limits.kill_grace_s)
+                _kill_tree(popen, known.values(), limits.kill_grace_s, started_at)
             return None, None, peak
         if root is not None:
             for child in _descendants(root):
@@ -305,7 +375,7 @@ def _watch(
             rss = _tree_rss(root)
             peak = max(peak, rss)
             if rss > limits.memory_bytes:
-                _kill_tree(popen, known.values(), limits.kill_grace_s)
+                _kill_tree(popen, known.values(), limits.kill_grace_s, started_at)
                 return (
                     RunStatus.MEMORY_EXCEEDED,
                     TaskError(
@@ -318,7 +388,7 @@ def _watch(
                 )
         elapsed = time.monotonic() - start
         if elapsed >= limits.timeout_s:
-            _kill_tree(popen, known.values(), limits.kill_grace_s)
+            _kill_tree(popen, known.values(), limits.kill_grace_s, started_at)
             return (
                 RunStatus.TIMED_OUT,
                 TaskError(
