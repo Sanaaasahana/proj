@@ -1,4 +1,4 @@
-"""``edgeforge fit``: one model, one device, one plan spec, one report (ADR 0042).
+"""``edgeforge fit``: a model (or family), a device, a plan spec, one report (ADR 0042).
 
 Fit joins the pieces built so far into the question a user asks: *how should this model
 run on this device under these limits?* It gathers evidence, plans with ForgePlan v0
@@ -55,7 +55,8 @@ if TYPE_CHECKING:
     from edgeforge.predict.features import ModelFeatures
     from edgeforge.predict.model import Featurizer
 
-FIT_REPORT_VERSION: Final = 1
+FIT_REPORT_VERSION: Final = 2
+"""Version 2 (18 Dec): ``models`` (a list) replaces ``model``, for fitting a model family."""
 PREDICTED_METRICS: Final = (Metric.LATENCY_MS_P50, Metric.PEAK_RSS_MB)
 """What ForgePredict v0 predicts; every other spec metric needs measuring."""
 
@@ -108,8 +109,8 @@ class FitReport:
     """Everything fit did and decided."""
 
     spec: PlanSpec
-    model: str
-    model_sha256: str
+    models: Mapping[str, str]
+    """Model name -> sha256 of its source file, for every model fitted."""
     evidence: Evidence
     device: str
     result: PlanResult
@@ -125,10 +126,10 @@ class FitReport:
         return self.result.plan is not None
 
     def to_json(self) -> dict[str, Any]:
-        """The report document (fit report version 1)."""
+        """The report document (fit report version 2)."""
         return {
             "fit_report_version": FIT_REPORT_VERSION,
-            "model": {"name": self.model, "sha256": self.model_sha256},
+            "models": [{"name": n, "sha256": h} for n, h in self.models.items()],
             "device": self.device,
             "evidence": self.evidence.value,
             "spec": self.spec.model_dump(mode="json"),
@@ -154,7 +155,7 @@ def _usable(outcomes: Iterable[CellOutcome]) -> set[str]:
 def _measured_candidates(
     profiler: Profiler,
     conditions: set[str],
-    name: str,
+    models: Sequence[ProfileModel],
     quality: Mapping[str, Mapping[str, float]] | None,
 ) -> list[Candidate]:
     records = [
@@ -162,8 +163,22 @@ def _measured_candidates(
         for manifest, result in profiler.results.for_device(profiler.device_id)
         if manifest.conditions_hash() in conditions
     ]
-    names = {manifest.model.artifact: name for manifest, _ in records}
+    names = {sha: model.name for sha, (model, _) in _model_files(models, profiler.variants).items()}
     return candidates_from_records(records, quality=quality, names=names)
+
+
+def _model_files(
+    models: Sequence[ProfileModel], variants: Variants
+) -> dict[str, tuple[ProfileModel, Path]]:
+    """Every existing file of ``models`` (sources and kept copies), by content hash."""
+    found: dict[str, tuple[ProfileModel, Path]] = {}
+    for model in models:
+        found.setdefault(hash_file(model.path), (model, model.path))
+        for precision in (Precision.FP16, Precision.INT8):
+            path = variants.path_for(model, precision)
+            if path.is_file():
+                found.setdefault(hash_file(path), (model, path))
+    return found
 
 
 def _run_stage(
@@ -178,9 +193,19 @@ def _run_stage(
     return outcomes
 
 
+def _check_models(models: Sequence[ProfileModel]) -> None:
+    if not models:
+        msg = "no model to fit"
+        raise FitError(msg)
+    names = [m.name for m in models]
+    if len(set(names)) != len(names):
+        msg = f"a model is named twice: {', '.join(names)}"
+        raise FitError(msg)
+
+
 def fit_measured(
     spec: PlanSpec,
-    model: ProfileModel,
+    models: Sequence[ProfileModel],
     backends: Sequence[Backend],
     profiler: Profiler,
     *,
@@ -188,16 +213,20 @@ def fit_measured(
     quality: Mapping[str, Mapping[str, float]] | None = None,
     progress: Progress = lambda _: None,
 ) -> FitReport:
-    """Profile ``model`` here in stages and plan over what was measured (module docstring)."""
+    """Profile ``models`` here in stages and plan over every variant measured.
+
+    With several models (a family), ForgePlan chooses among all their variants at once:
+    the objective decides which model, backend and precision wins (module docstring).
+    """
+    _check_models(models)
     wanted = None if devices is None else list(devices)
-    first = plan_grid([model], backends, [Precision.FP32, Precision.FP16], wanted)
+    first = plan_grid(models, backends, [Precision.FP32, Precision.FP16], wanted)
     if not first:
-        msg = f"no installed backend runs {model.name} here at FP32 or FP16"
+        msg = f"no installed backend runs {', '.join(m.name for m in models)} here at FP32 or FP16"
         raise FitError(msg)
-    model_sha = hash_file(model.path)
     notes: list[str] = []
     outcomes = _run_stage(profiler, "fp32-fp16", first, progress)
-    candidates = _measured_candidates(profiler, _usable(outcomes), model.name, quality)
+    candidates = _measured_candidates(profiler, _usable(outcomes), models, quality)
     result = plan(spec, candidates)
     stages = [Stage("fp32-fp16", tuple(outcomes), result.verdict)]
     stopped = any(o.status is CellStatus.NOT_RUN for o in outcomes)
@@ -206,18 +235,20 @@ def fit_measured(
     elif stopped:
         notes.append("profiling stopped for low free memory; INT8 was not tried")
     else:
-        second = plan_grid([model], backends, [Precision.INT8], wanted)
+        second = plan_grid(models, backends, [Precision.INT8], wanted)
+        uncalibrated = sorted({c.model.name for c in second if c.model.calibration_dir is None})
         if not second:
             notes.append("no installed backend runs INT8 here")
-        elif model.calibration_dir is None:
+        elif uncalibrated:
             notes.append(
-                "INT8 may help but needs a calibration set: make one with "
-                "`edgeforge data calibration` and give --calibration DIR"
+                f"INT8 may help but needs a calibration set for {', '.join(uncalibrated)}: make "
+                "one with `edgeforge data calibration` and give --calibration MODEL=DIR"
             )
-        else:
-            more = _run_stage(profiler, "int8", second, progress)
+        calibrated = [c for c in second if c.model.calibration_dir is not None]
+        if calibrated:
+            more = _run_stage(profiler, "int8", calibrated, progress)
             outcomes = outcomes + more
-            candidates = _measured_candidates(profiler, _usable(outcomes), model.name, quality)
+            candidates = _measured_candidates(profiler, _usable(outcomes), models, quality)
             result = plan(spec, candidates)
             stages.append(Stage("int8", tuple(more), result.verdict))
     failed = [o for stage in stages for o in stage.outcomes if o.status is CellStatus.FAILED]
@@ -225,8 +256,7 @@ def fit_measured(
         notes.append(f"{len(failed)} cell(s) failed; their variants were not planned on")
     report = FitReport(
         spec=spec,
-        model=model.name,
-        model_sha256=model_sha,
+        models={m.name: hash_file(m.path) for m in models},
         evidence=Evidence.MEASURED,
         device=profiler.fingerprint.hostname,
         result=result,
@@ -235,19 +265,19 @@ def fit_measured(
         notes=notes,
     )
     if result.plan is not None:
-        report.model_file = _measured_file(model, profiler.variants, result.plan)
+        report.model_file = _measured_file(models, profiler.variants, result.plan)
     return report
 
 
-def _measured_file(model: ProfileModel, variants: Variants, chosen: Candidate) -> ModelFile:
-    """The file the measured plan ran: the source, or a copy kept by the profiler."""
-    if chosen.model_artifact == hash_file(model.path):
-        return ModelFile(model.path, chosen.model_artifact, made_now=False)
-    path = variants.path_for(model, Precision(chosen.precision))
-    if not path.is_file() or hash_file(path) != chosen.model_artifact:
-        msg = f"the planned {chosen.precision} file of {model.name} is no longer at {path}"
+def _measured_file(
+    models: Sequence[ProfileModel], variants: Variants, chosen: Candidate
+) -> ModelFile:
+    """The file the measured plan ran: a source, or a copy kept by the profiler."""
+    found = _model_files(models, variants).get(chosen.model_artifact)
+    if found is None:
+        msg = f"the planned file {chosen.model_artifact} of {chosen.label} is no longer there"
         raise FitError(msg)
-    return ModelFile(path, chosen.model_artifact, made_now=False)
+    return ModelFile(found[1], chosen.model_artifact, made_now=False)
 
 
 @dataclass(frozen=True)
@@ -449,8 +479,7 @@ def fit_predicted(
     notes.append("limits on predicted metrics are checked at the upper end of the 90% interval")
     report = FitReport(
         spec=spec,
-        model=model.name,
-        model_sha256=model_sha,
+        models={model.name: model_sha},
         evidence=Evidence.PREDICTED,
         device=target,
         result=result,

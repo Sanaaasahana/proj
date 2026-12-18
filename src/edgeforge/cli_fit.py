@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -20,7 +21,7 @@ def add_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) 
         "fit",
         help="Fit a model to a device under a plan spec: evidence, plan, files, one report.",
         description=(
-            "Gather evidence for one model on one device, plan against the spec with "
+            "Gather evidence for one model (or a family) on one device, plan against the spec with "
             "ForgePlan, and make the file the plan needs. With --evidence measure (the "
             "default) the model is profiled here: FP32 and FP16 first, INT8 only if that "
             "finds no feasible plan and a calibration set is given. With --evidence "
@@ -30,7 +31,13 @@ def add_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) 
         ),
     )
     fit.add_argument("spec", type=Path, help="Plan spec (YAML or JSON).")
-    fit.add_argument("--model", required=True, help="Curated model id or path to an .onnx file.")
+    fit.add_argument(
+        "--model",
+        action="append",
+        required=True,
+        help="Curated model id or path to an .onnx file; repeat it to fit a family "
+        "(measuring only): the plan then chooses among every model's variants.",
+    )
     fit.add_argument("--db", required=True, help="Database URL or SQLite file path.")
     fit.add_argument(
         "--evidence",
@@ -40,9 +47,9 @@ def add_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) 
     )
     fit.add_argument(
         "--calibration",
-        type=Path,
-        default=None,
-        metavar="DIR",
+        action="append",
+        default=[],
+        metavar="[MODEL=]DIR",
         help="Calibration set for INT8 (curated models only); without one INT8 is not made.",
     )
     fit.add_argument(
@@ -104,19 +111,56 @@ def add_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) 
     )
 
 
-def _model(args: argparse.Namespace) -> ProfileModel:
+def calibration_dirs(values: Sequence[str], models: Sequence[str]) -> dict[str, Path]:
+    """``--calibration`` values by model: ``MODEL=DIR``, or a bare ``DIR`` for one model.
+
+    A value is ``MODEL=DIR`` only when the part before ``=`` names a model being fitted,
+    so a folder whose name contains ``=`` still works as a bare ``DIR``.
+    """
+    found: dict[str, Path] = {}
+    for value in values:
+        name, sep, folder = value.partition("=")
+        if sep and name in models:
+            if not folder:
+                msg = f"--calibration {value!r} names no folder"
+                raise ValueError(msg)
+        elif len(models) == 1:
+            name, folder = models[0], value
+        else:
+            msg = f"with several models, --calibration takes MODEL=DIR, got {value!r}"
+            raise ValueError(msg)
+        if name in found:
+            msg = f"--calibration given twice for {name}"
+            raise ValueError(msg)
+        found[name] = Path(folder)
+    return found
+
+
+def _models(args: argparse.Namespace) -> list[ProfileModel]:
     from edgeforge.profile import file_model, zoo_model  # noqa: PLC0415
     from edgeforge.zoo import default_cache_dir  # noqa: PLC0415
 
-    if args.model.lower().endswith(".onnx"):
-        return file_model(Path(args.model), args.calibration)
-    return zoo_model(args.model, args.cache_dir or default_cache_dir(), args.calibration)
+    if len(set(args.model)) != len(args.model):
+        msg = "a model is named twice"
+        raise ValueError(msg)
+    if len(args.model) > 1 and args.evidence == "predict":
+        msg = "--evidence predict fits one model at a time"
+        raise ValueError(msg)
+    calibrations = calibration_dirs(args.calibration, args.model)
+    models = []
+    for spec in args.model:
+        if spec.lower().endswith(".onnx"):
+            models.append(file_model(Path(spec), calibrations.get(spec)))
+        else:
+            cache = args.cache_dir or default_cache_dir()
+            models.append(zoo_model(spec, cache, calibrations.get(spec)))
+    return models
 
 
 def _measure(
     args: argparse.Namespace,
     spec: PlanSpec,
-    model: ProfileModel,
+    models: list[ProfileModel],
     quality: dict[str, dict[str, float]] | None,
 ) -> FitReport:
     from edgeforge.backends import get_backend, installed_backends  # noqa: PLC0415
@@ -168,7 +212,7 @@ def _measure(
     )
     return fit_measured(
         spec,
-        model,
+        models,
         backends,
         profiler,
         devices=args.device,
@@ -180,7 +224,7 @@ def _measure(
 def _predict(
     args: argparse.Namespace,
     spec: PlanSpec,
-    model: ProfileModel,
+    models: list[ProfileModel],
     quality: dict[str, dict[str, float]] | None,
 ) -> FitReport:
     from edgeforge.cli_predict import _devices  # noqa: PLC0415
@@ -220,8 +264,8 @@ def _predict(
     training = {m: model_features(zoo_model(m, cache).path) for m in H1_TRAINING_MODELS}
     return fit_predicted(
         spec,
-        model,
-        model_features(model.path),
+        models[0],
+        model_features(models[0].path),
         TrainingData(examples, configuration_roles(), training, devices),
         target=args.target,
         variants=Variants(args.work_dir or Path("fit-variants"), reduce_range=args.reduce_range),
@@ -236,7 +280,7 @@ def _predict(
 def _print(report: FitReport) -> None:
     result = report.result
     print(
-        f"{report.model} on {report.device} ({report.evidence.value}): "
+        f"{', '.join(report.models)} on {report.device} ({report.evidence.value}): "
         f"{len(report.candidates)} variants, {result.verdict.value}"
     )
     for stage in report.stages:
@@ -270,8 +314,8 @@ def fit(args: argparse.Namespace) -> int:
     try:
         spec = load_file(PlanSpec, args.spec)
         quality = load_file(QualityEvidence, args.quality).values() if args.quality else None
-        model = _model(args)
-        report = (_measure if args.evidence == "measure" else _predict)(args, spec, model, quality)
+        models = _models(args)
+        report = (_measure if args.evidence == "measure" else _predict)(args, spec, models, quality)
     except ImportError as exc:
         if "sklearn" not in str(exc) and not (exc.name or "").startswith("sklearn"):
             raise
