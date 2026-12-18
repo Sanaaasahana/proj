@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import psutil
@@ -76,7 +76,7 @@ def test_background_load_counts_other_processes_between_the_sweeps() -> None:
     assert observed.power is PowerSource.BATTERY
     assert observed.battery_percent == 64.0
     assert observed.available_memory_bytes == 6 * 1024**3
-    assert observed.started_at == datetime.fromtimestamp(100.0).astimezone()
+    assert observed.started_at == datetime.fromtimestamp(100.0, tz=UTC)
     again = RepeatEnvironment.model_validate_json(observed.model_dump_json())
     assert again == observed
 

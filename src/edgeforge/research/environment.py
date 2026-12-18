@@ -27,7 +27,7 @@ import os
 import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Any, Final, Protocol
 
 import psutil
@@ -175,7 +175,7 @@ class EnvironmentProbe:
         processes, _ = self.processes()
         total, idle = self.cpu_counters()
         now = self.wall()
-        return Snapshot(now, datetime.fromtimestamp(now).astimezone(), processes, total, idle)
+        return Snapshot(now, datetime.fromtimestamp(now, tz=UTC), processes, total, idle)
 
     def finish(self, snapshot: Snapshot) -> RepeatEnvironment:
         """Sweep again just after the repeat and describe what happened in between."""
